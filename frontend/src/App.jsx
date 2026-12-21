@@ -336,7 +336,7 @@ export default function App() {
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".pdf"
+                accept=".pdf,.zip,.cs"
                 className="hidden"
                 onChange={handleUpload}
               />
@@ -350,7 +350,7 @@ export default function App() {
                 ) : (
                   <Upload className="h-3.5 w-3.5" />
                 )}
-                Upload PDF
+                Upload File
               </button>
 
               <a

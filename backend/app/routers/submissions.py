@@ -12,8 +12,9 @@ from app.database import get_db
 from app.models import Assignment, Submission, SubmissionScore
 from app.services.excel_exporter import build_gradebook_xlsx
 from app.services.file_validator import validate_submission_filename
-from app.services.gemini_grader import grade_with_gemini
+from app.services.gemini_grader import grade_code_with_gemini, grade_with_gemini
 from app.services.pdf_processor import process_pdf
+from app.services.code_runner import extract_and_run_csharp
 
 router = APIRouter(prefix="/api", tags=["Submissions"])
 
@@ -122,22 +123,38 @@ def grade_submission(submission_id: int, expected_identity: str | None = None, d
     if not assignment or not assignment.criteria:
         raise HTTPException(status_code=400, detail="Kriteria rubrik belum diisi.")
 
-    pdf_data = process_pdf(sub.stored_path, sub.id)
+    is_code_task = assignment.course.task_type == "code" or Path(sub.stored_path).suffix.lower() in {".zip", ".cs"}
+
     criteria_payload = [
         {"id": c.id, "name": c.name, "max_score": c.max_score, "ai_guideline": c.ai_guideline}
         for c in sorted(assignment.criteria, key=lambda x: x.order_index)
     ]
 
-    result = grade_with_gemini(
-        image_paths=pdf_data["image_paths"],
-        extracted_text=pdf_data["extracted_text"],
-        course_name=assignment.course.name,
-        assignment_title=assignment.title,
-        instructions=assignment.instructions,
-        answer_key=assignment.answer_key,
-        criteria=criteria_payload,
-        expected_identity=expected_identity,
-    )
+    if is_code_task:
+        run_data = extract_and_run_csharp(sub.stored_path, sub.id)
+        page_count = len(run_data["laprak_image_paths"])
+        result = grade_code_with_gemini(
+            source_code=run_data["source_code"],
+            run_result=run_data,
+            course_name=assignment.course.name,
+            assignment_title=assignment.title,
+            instructions=assignment.instructions,
+            answer_key=assignment.answer_key,
+            criteria=criteria_payload,
+        )
+    else:
+        pdf_data = process_pdf(sub.stored_path, sub.id)
+        page_count = pdf_data["page_count"]
+        result = grade_with_gemini(
+            image_paths=pdf_data["image_paths"],
+            extracted_text=pdf_data["extracted_text"],
+            course_name=assignment.course.name,
+            assignment_title=assignment.title,
+            instructions=assignment.instructions,
+            answer_key=assignment.answer_key,
+            criteria=criteria_payload,
+            expected_identity=expected_identity,
+        )
 
     db.query(SubmissionScore).filter(SubmissionScore.submission_id == sub.id).delete()
 
@@ -172,7 +189,7 @@ def grade_submission(submission_id: int, expected_identity: str | None = None, d
 
     return {
         "submission_id": sub.id,
-        "page_count": pdf_data["page_count"],
+        "page_count": page_count,
         "raw_total": round(raw_total, 2),
         "auto_penalty_score": penalty_score,
         "final_score": final_score,
