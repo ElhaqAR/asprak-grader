@@ -9,7 +9,7 @@ ROOT_DIR = BACKEND_DIR.parent
 load_dotenv(dotenv_path=BACKEND_DIR / ".env", encoding="utf-8-sig")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
 DATA_DIR = ROOT_DIR / "data"
 UPLOADS_DIR = DATA_DIR / "uploads"

@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import DB_PATH, GEMINI_API_KEY, GEMINI_MODEL
 from app.database import Base, engine
 from app import models  # noqa: F401  (pastikan semua tabel terdaftar sebelum create_all)
+from app.routers import assignments, courses, submissions
 
 
 @asynccontextmanager
@@ -36,3 +37,7 @@ def health_check():
         "gemini_key_loaded": bool(GEMINI_API_KEY and GEMINI_API_KEY != "your_gemini_api_key_here"),
         "gemini_model": GEMINI_MODEL,
     }
+
+app.include_router(courses.router)
+app.include_router(assignments.router)
+app.include_router(submissions.router)
