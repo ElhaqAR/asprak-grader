@@ -1,0 +1,834 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { api } from './api'
+
+const STATUS_STYLE = {
+  pending: 'bg-slate-100 text-slate-600 border-slate-200',
+  graded: 'bg-amber-50 text-amber-700 border-amber-200',
+  reviewed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+}
+
+function parseAI(raw) {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+export default function App() {
+  const [courses, setCourses] = useState([])
+  const [assignments, setAssignments] = useState([])
+  const [submissions, setSubmissions] = useState([])
+
+  const [selectedCourseId, setSelectedCourseId] = useState(null)
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(null)
+  const [selectedSubId, setSelectedSubId] = useState(null)
+
+  const [pageNum, setPageNum] = useState(1)
+  const [pageEnd, setPageEnd] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
+  const [expectedId, setExpectedId] = useState('')
+  const [isLateUpload, setIsLateUpload] = useState(false)
+
+  const [scoreDrafts, setScoreDrafts] = useState({})
+  const [noteDraft, setNoteDraft] = useState('')
+
+  const [busy, setBusy] = useState('')
+  const [toast, setToast] = useState(null)
+  const [showCourseModal, setShowCourseModal] = useState(false)
+  const [showAssignmentModal, setShowAssignmentModal] = useState(false)
+
+  const fileInputRef = useRef(null)
+
+  const showToast = (message, type = 'ok') => {
+    setToast({ message, type })
+    setTimeout(() => setToast(null), 3500)
+  }
+
+  const loadCourses = async (keepId) => {
+    try {
+      const data = await api.getCourses()
+      setCourses(data)
+      if (data.length > 0 && !keepId) setSelectedCourseId(data[0].id)
+    } catch (e) {
+      showToast(e.message, 'error')
+    }
+  }
+
+  const loadAssignments = async (courseId) => {
+    if (!courseId) {
+      setAssignments([])
+      setSelectedAssignmentId(null)
+      return
+    }
+    try {
+      const data = await api.getAssignments(courseId)
+      setAssignments(data)
+      setSelectedAssignmentId(data[0]?.id ?? null)
+    } catch (e) {
+      showToast(e.message, 'error')
+    }
+  }
+
+  const loadSubmissions = async (assignmentId, keepSubId) => {
+    if (!assignmentId) {
+      setSubmissions([])
+      setSelectedSubId(null)
+      return
+    }
+    try {
+      const data = await api.getSubmissions(assignmentId)
+      setSubmissions(data)
+      if (keepSubId && data.some((s) => s.id === keepSubId)) {
+        setSelectedSubId(keepSubId)
+      } else {
+        setSelectedSubId(data[0]?.id ?? null)
+      }
+    } catch (e) {
+      showToast(e.message, 'error')
+    }
+  }
+
+  useEffect(() => {
+    loadCourses()
+  }, [])
+
+  useEffect(() => {
+    loadAssignments(selectedCourseId)
+  }, [selectedCourseId])
+
+  useEffect(() => {
+    loadSubmissions(selectedAssignmentId)
+  }, [selectedAssignmentId])
+
+  const activeCourse = useMemo(
+    () => courses.find((c) => c.id === selectedCourseId) || null,
+    [courses, selectedCourseId]
+  )
+  const activeAssignment = useMemo(
+    () => assignments.find((a) => a.id === selectedAssignmentId) || null,
+    [assignments, selectedAssignmentId]
+  )
+  const activeSub = useMemo(
+    () => submissions.find((s) => s.id === selectedSubId) || null,
+    [submissions, selectedSubId]
+  )
+  const activeAI = useMemo(() => parseAI(activeSub?.ai_raw_json), [activeSub])
+
+  const criteria = useMemo(
+    () => [...(activeAssignment?.criteria || [])].sort((a, b) => a.order_index - b.order_index),
+    [activeAssignment]
+  )
+
+  useEffect(() => {
+    setPageNum(1)
+    setPageEnd(false)
+    setZoomed(false)
+    if (!activeSub) {
+      setScoreDrafts({})
+      setNoteDraft('')
+      return
+    }
+    const drafts = {}
+    for (const sc of activeSub.scores || []) {
+      drafts[sc.criterion_id] = sc.final_score ?? sc.ai_score ?? 0
+    }
+    setScoreDrafts(drafts)
+    setNoteDraft(activeSub.assistant_note || '')
+  }, [activeSub?.id, activeSub?.status, activeSub?.ai_raw_json])
+
+  const previewFinalScore = useMemo(() => {
+    if (!activeSub) return 0
+    const raw = criteria.reduce((sum, c) => {
+      const val = Number(scoreDrafts[c.id] ?? 0)
+      return sum + val * Number(c.weight ?? 1)
+    }, 0)
+    return Math.max(0, Number((raw - (activeSub.auto_penalty_score || 0)).toFixed(2)))
+  }, [activeSub, criteria, scoreDrafts])
+
+  const handleUpload = async (e) => {
+    const files = Array.from(e.target.files || [])
+    if (!files.length || !selectedAssignmentId) return
+    setBusy('upload')
+    try {
+      const res = await api.uploadSubmissions(selectedAssignmentId, files, isLateUpload)
+      showToast(`${res.uploaded} file berhasil diupload.`)
+      await loadSubmissions(selectedAssignmentId, res.items?.[0]?.id)
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setBusy('')
+      e.target.value = ''
+    }
+  }
+
+  const handleGrade = async () => {
+    if (!activeSub) return
+    setBusy('grade')
+    try {
+      const res = await api.gradeSubmission(activeSub.id, expectedId.trim())
+      showToast(`Grading AI selesai (${res.page_count} halaman) — Nilai akhir: ${res.final_score}`)
+      await loadSubmissions(selectedAssignmentId, activeSub.id)
+      setPageNum(1)
+      setPageEnd(false)
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const handleSaveReview = async () => {
+    if (!activeSub) return
+    setBusy('review')
+    try {
+      const payload = {
+        scores: criteria.map((c) => ({
+          criterion_id: c.id,
+          final_score: Number(scoreDrafts[c.id] ?? 0),
+        })),
+        assistant_note: noteDraft || null,
+      }
+      const res = await api.reviewSubmission(activeSub.id, payload)
+      showToast(`Review disimpan — Nilai akhir: ${res.final_score}`)
+      await loadSubmissions(selectedAssignmentId, activeSub.id)
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
+      {/* Sidebar Mata Kuliah & Modul */}
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-4 py-4">
+          <h1 className="text-base font-semibold tracking-tight text-slate-900">Asprak Grader</h1>
+          <p className="text-xs text-slate-500">Workspace penilaian localhost</p>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-5">
+          <section>
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Mata Kuliah
+              </span>
+              <button
+                onClick={() => setShowCourseModal(true)}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                <Plus className="h-3.5 w-3.5" /> Tambah
+              </button>
+            </div>
+            <div className="space-y-1">
+              {courses.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedCourseId(c.id)}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-sm transition ${
+                    c.id === selectedCourseId
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="font-medium leading-tight">{c.name}</div>
+                  <div
+                    className={`mt-0.5 text-[11px] ${
+                      c.id === selectedCourseId ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {c.code} · {c.allowed_ext}
+                  </div>
+                </button>
+              ))}
+              {courses.length === 0 && (
+                <p className="px-2 py-3 text-xs text-slate-400">Belum ada mata kuliah.</p>
+              )}
+            </div>
+          </section>
+
+          {activeCourse && (
+            <section>
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Modul / Tugas
+                </span>
+                <button
+                  onClick={() => setShowAssignmentModal(true)}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Tambah
+                </button>
+              </div>
+              <div className="space-y-1">
+                {assignments.map((a) => (
+                  <button
+                    key={a.id}
+                    onClick={() => setSelectedAssignmentId(a.id)}
+                    className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
+                      a.id === selectedAssignmentId
+                        ? 'border-slate-300 bg-slate-100 font-medium text-slate-900'
+                        : 'border-transparent text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="truncate">{a.title}</div>
+                    <div className="mt-0.5 text-[11px] font-normal text-slate-400">
+                      {a.criteria?.length || 0} kriteria
+                    </div>
+                  </button>
+                ))}
+                {assignments.length === 0 && (
+                  <p className="px-2 py-3 text-xs text-slate-400">Belum ada modul.</p>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex flex-1 flex-col overflow-hidden">
+        {/* Top Bar */}
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold text-slate-900">
+              {activeAssignment ? activeAssignment.title : 'Pilih mata kuliah & modul'}
+            </h2>
+            {activeCourse && (
+              <p className="truncate text-xs text-slate-500">
+                {activeCourse.name} · {submissions.length} submission
+              </p>
+            )}
+          </div>
+
+          {activeAssignment && (
+            <div className="flex items-center gap-2.5">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={isLateUpload}
+                  onChange={(e) => setIsLateUpload(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                Terlambat
+              </label>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".pdf"
+                className="hidden"
+                onChange={handleUpload}
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy === 'upload'}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {busy === 'upload' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                Upload PDF
+              </button>
+
+              <a
+                href={api.exportUrl(activeAssignment.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Excel
+              </a>
+            </div>
+          )}
+        </header>
+
+        {/* Workspace Split */}
+        <div className="flex flex-1 overflow-hidden">
+          {/* Queue */}
+          <section className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Antrean Tugas ({submissions.length})
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {submissions.map((sub) => (
+                <button
+                  key={sub.id}
+                  onClick={() => setSelectedSubId(sub.id)}
+                  className={`w-full px-3.5 py-3 text-left transition ${
+                    sub.id === selectedSubId ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="line-clamp-2 text-xs font-medium text-slate-800">
+                      {sub.student_name || sub.original_filename}
+                    </span>
+                    <span className="tabular-nums shrink-0 text-xs font-semibold text-slate-900">
+                      {sub.final_score ?? '—'}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium capitalize ${
+                        STATUS_STYLE[sub.status] || STATUS_STYLE.pending
+                      }`}
+                    >
+                      {sub.status}
+                    </span>
+                    <span className="truncate text-[10px] text-slate-400">
+                      {sub.nim || `#${sub.id}`}
+                    </span>
+                  </div>
+                </button>
+              ))}
+              {submissions.length === 0 && (
+                <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-xs text-slate-400">
+                  <FileText className="mb-2 h-6 w-6 text-slate-300" />
+                  Belum ada file diupload.
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* PDF Viewer */}
+          <section className="flex flex-1 flex-col overflow-hidden bg-slate-100">
+            {!activeSub ? (
+              <div className="flex flex-1 items-center justify-center text-sm text-slate-400">
+                Pilih satu submission untuk mulai memeriksa.
+              </div>
+            ) : activeSub.status === 'pending' && !activeAI ? (
+              <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+                <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6">
+                  <Sparkles className="mx-auto mb-3 h-7 w-7 text-slate-700" />
+                  <h3 className="text-sm font-semibold text-slate-900">Siap Dinilai Gemini</h3>
+                  <p className="mt-1 text-xs text-slate-500 break-all">
+                    {activeSub.original_filename}
+                  </p>
+                  <input
+                    type="text"
+                    value={expectedId}
+                    onChange={(e) => setExpectedId(e.target.value)}
+                    placeholder="Identitas opsional (mis. _0122 atau 05SCM5K-15)"
+                    className="mt-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-slate-400 focus:outline-none"
+                  />
+                  <button
+                    onClick={handleGrade}
+                    disabled={busy === 'grade'}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {busy === 'grade' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sedang membaca PDF...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" /> Jalankan Grading AI
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+                  <span className="truncate text-xs text-slate-600">
+                    {activeSub.original_filename}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        setPageNum((p) => Math.max(1, p - 1))
+                        setPageEnd(false)
+                      }}
+                      disabled={pageNum <= 1}
+                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="tabular-nums min-w-[54px] text-center text-xs font-medium text-slate-700">
+                      Hal {pageNum}
+                    </span>
+                    <button
+                      onClick={() => setPageNum((p) => p + 1)}
+                      disabled={pageEnd}
+                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setZoomed((z) => !z)}
+                      className="ml-2 rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                      title={zoomed ? 'Fit layar' : 'Perbesar'}
+                    >
+                      {zoomed ? (
+                        <ZoomOut className="h-3.5 w-3.5" />
+                      ) : (
+                        <ZoomIn className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex-1 overflow-auto p-4">
+                  {pageEnd ? (
+                    <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                      Akhir halaman PDF. Klik tombol sebelumnya untuk kembali.
+                    </div>
+                  ) : (
+                    <img
+                      key={`${activeSub.id}-${pageNum}`}
+                      src={api.pageImageUrl(activeSub.id, pageNum)}
+                      alt={`Halaman ${pageNum}`}
+                      onError={() => setPageEnd(true)}
+                      className={`mx-auto rounded border border-slate-200 bg-white shadow-sm ${
+                        zoomed ? 'max-w-none w-[160%]' : 'max-w-full'
+                      }`}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Right Panel: AI Findings & Rubric Review */}
+          <aside className="flex w-96 shrink-0 flex-col border-l border-slate-200 bg-white">
+            {!activeSub ? (
+              <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-slate-400">
+                Detail rubrik akan tampil di sini.
+              </div>
+            ) : (
+              <>
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  {/* Checks Summary */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-slate-200 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Full Screen
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 text-xs font-medium">
+                        {activeAI ? (
+                          activeAI.fullscreen_all_ok ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              <span className="text-emerald-700">Sesuai</span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                              <span className="text-amber-700">
+                                Hal {activeAI.fullscreen_issue_pages?.join(', ')}
+                              </span>
+                            </>
+                          )
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Penalti Auto
+                      </div>
+                      <div className="tabular-nums mt-1 text-xs font-semibold text-rose-600">
+                        {activeSub.auto_penalty_score > 0
+                          ? `-${activeSub.auto_penalty_score}`
+                          : '0'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeSub.auto_penalty_note && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      {activeSub.auto_penalty_note}
+                    </div>
+                  )}
+
+                  {activeAI?.detected_identities?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="text-slate-400">Identitas:</span>
+                      {activeAI.detected_identities.map((id) => (
+                        <span
+                          key={id}
+                          className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700"
+                        >
+                          {id}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {activeAI?.overall_summary && (
+                    <p className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                      {activeAI.overall_summary}
+                    </p>
+                  )}
+
+                  {/* Criteria Scores */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Rubrik Penilaian
+                      </span>
+                      <button
+                        onClick={handleGrade}
+                        disabled={busy === 'grade'}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 disabled:opacity-40"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${busy === 'grade' ? 'animate-spin' : ''}`}
+                        />
+                        Nilai Ulang AI
+                      </button>
+                    </div>
+
+                    {criteria.map((c) => {
+                      const sc = (activeSub.scores || []).find((x) => x.criterion_id === c.id)
+                      return (
+                        <div key={c.id} className="rounded-lg border border-slate-200 p-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-medium text-slate-900">{c.name}</div>
+                              <div className="text-[10px] text-slate-400">
+                                Maks {c.max_score} · AI: {sc?.ai_score ?? '—'}
+                              </div>
+                            </div>
+                            <input
+                              type="number"
+                              min="0"
+                              max={c.max_score}
+                              step="0.5"
+                              value={scoreDrafts[c.id] ?? ''}
+                              onChange={(e) =>
+                                setScoreDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                              }
+                              className="tabular-nums w-16 rounded border border-slate-300 px-2 py-1 text-right text-xs font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                            />
+                          </div>
+                          {sc?.ai_reason && (
+                            <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                              {sc.ai_reason}
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* Note */}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Catatan Asisten
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      placeholder="Opsional: alasan perubahan nilai atau feedback..."
+                      className="w-full rounded-lg border border-slate-200 p-2.5 text-xs focus:border-slate-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Sticky Footer */}
+                <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                      Nilai Akhir
+                    </div>
+                    <div className="tabular-nums text-xl font-semibold text-slate-900">
+                      {previewFinalScore}
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleSaveReview}
+                    disabled={busy === 'review' || !activeSub.scores?.length}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    {busy === 'review' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    Simpan Review
+                  </button>
+                </div>
+              </>
+            )}
+          </aside>
+        </div>
+      </main>
+
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`fixed bottom-4 right-4 z-50 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-sm ${
+            toast.type === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-700'
+              : 'border-slate-200 bg-slate-900 text-white'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+
+      {showCourseModal && (
+        <CreateCourseModal
+          onClose={() => setShowCourseModal(false)}
+          onCreated={async (course) => {
+            setShowCourseModal(false)
+            await loadCourses(course.id)
+            setSelectedCourseId(course.id)
+            showToast(`Mata kuliah "${course.name}" dibuat.`)
+          }}
+          onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+
+      {showAssignmentModal && activeCourse && (
+        <CreateAssignmentModal
+          courseId={activeCourse.id}
+          onClose={() => setShowAssignmentModal(false)}
+          onCreated={async (a) => {
+            setShowAssignmentModal(false)
+            await loadAssignments(activeCourse.id)
+            setSelectedAssignmentId(a.id)
+            showToast(`Modul "${a.title}" dibuat.`)
+          }}
+          onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+    </div>
+  )
+}
+
+function CreateCourseModal({ onClose, onCreated, onError }) {
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [allowedExt, setAllowedExt] = useState('.pdf')
+  const [regex, setRegex] = useState('')
+
+  const submit = async (e) => {
+    e.preventDefault()
+    try {
+      const course = await api.createCourse({
+        name,
+        code,
+        allowed_ext: allowedExt,
+        filename_regex: regex || null,
+      })
+      onCreated(course)
+    } catch (err) {
+      onError(err.message)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
+      <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Tambah Mata Kuliah</h3>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama matkul (mis. Manajemen Rantai Pasok)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <input required value={code} onChange={(e) => setCode(e.target.value)} placeholder="Kode singkat (mis. SCM)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <input value={allowedExt} onChange={(e) => setAllowedExt(e.target.value)} placeholder="Ekstensi wajib (.pdf)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <input value={regex} onChange={(e) => setRegex(e.target.value)} placeholder="Regex nama file (opsional)" className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs" />
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Batal</button>
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white">Simpan</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function CreateAssignmentModal({ courseId, onClose, onCreated, onError }) {
+  const [title, setTitle] = useState('')
+  const [instructions, setInstructions] = useState('')
+  const [criteria, setCriteria] = useState([
+    { name: 'Format & Screenshot Full Screen', max_score: 20, weight: 1, ai_guideline: '' },
+    { name: 'Kelengkapan & Kesesuaian Hasil', max_score: 80, weight: 1, ai_guideline: '' },
+  ])
+
+  const updateCrit = (idx, key, val) => {
+    setCriteria((prev) => prev.map((c, i) => (i === idx ? { ...c, [key]: val } : c)))
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    try {
+      const data = await api.createAssignment({
+        course_id: courseId,
+        title,
+        instructions: instructions || null,
+        criteria: criteria.map((c, i) => ({
+          ...c,
+          max_score: Number(c.max_score),
+          weight: Number(c.weight),
+          order_index: i + 1,
+        })),
+      })
+      onCreated(data)
+    } catch (err) {
+      onError(err.message)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
+      <form onSubmit={submit} className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Tambah Modul & Rubrik</h3>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Judul modul (mis. Modul 1 - Procurement Process)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Instruksi soal singkat..." className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Kriteria Rubrik</span>
+            <button type="button" onClick={() => setCriteria((p) => [...p, { name: '', max_score: 20, weight: 1, ai_guideline: '' }])} className="text-xs text-slate-600 hover:text-slate-900">
+              + Kriteria
+            </button>
+          </div>
+          {criteria.map((c, idx) => (
+            <div key={idx} className="rounded-lg border border-slate-200 p-2.5 space-y-2">
+              <div className="flex gap-2">
+                <input required value={c.name} onChange={(e) => updateCrit(idx, 'name', e.target.value)} placeholder="Nama kriteria" className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs" />
+                <input type="number" required value={c.max_score} onChange={(e) => updateCrit(idx, 'max_score', e.target.value)} className="w-20 rounded border border-slate-200 px-2 py-1 text-xs" />
+              </div>
+              <input value={c.ai_guideline} onChange={(e) => updateCrit(idx, 'ai_guideline', e.target.value)} placeholder="Panduan penilaian untuk AI..." className="w-full rounded border border-slate-200 px-2 py-1 text-xs" />
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Batal</button>
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white">Simpan</button>
+        </div>
+      </form>
+    </div>
+  )
+}

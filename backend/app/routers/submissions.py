@@ -197,7 +197,12 @@ def review_submission(submission_id: int, payload: ReviewPayload, db: Session = 
     if not sub:
         raise HTTPException(status_code=404, detail="Submission tidak ditemukan.")
 
-    assignment = db.query(Assignment).options(selectinload(Assignment.criteria)).filter(Assignment.id == sub.assignment_id).first()
+    assignment = (
+        db.query(Assignment)
+        .options(selectinload(Assignment.course), selectinload(Assignment.criteria))
+        .filter(Assignment.id == sub.assignment_id)
+        .first()
+    )
     weight_map = {c.id: c.weight for c in assignment.criteria}
     score_map = {s.criterion_id: s for s in sub.scores}
 
@@ -208,11 +213,26 @@ def review_submission(submission_id: int, payload: ReviewPayload, db: Session = 
             row.override_note = item.override_note
 
     raw_total = sum((s.final_score or 0.0) * weight_map.get(s.criterion_id, 1.0) for s in sub.scores)
-    sub.final_score = max(0.0, round(raw_total - sub.auto_penalty_score, 2))
+    val = validate_submission_filename(
+        filename=sub.original_filename,
+        allowed_ext=assignment.course.allowed_ext,
+        filename_regex=assignment.course.filename_regex,
+        penalty_rules_json=assignment.penalty_rules_json,
+        is_late=sub.is_late,
+    )
+    penalty_score, final_score = _calc_total_and_penalty(raw_total, assignment.penalty_rules_json, val, sub.is_late)
+
+    sub.auto_penalty_score = penalty_score
+    sub.final_score = final_score
     sub.assistant_note = payload.assistant_note
     sub.status = "reviewed"
     db.commit()
-    return {"submission_id": sub.id, "status": sub.status, "final_score": sub.final_score}
+    return {
+        "submission_id": sub.id,
+        "status": sub.status,
+        "auto_penalty_score": penalty_score,
+        "final_score": final_score,
+    }
 
 
 @router.get("/submissions/{submission_id}/pages/{page_num}")
