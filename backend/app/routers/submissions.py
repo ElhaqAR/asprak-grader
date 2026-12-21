@@ -285,3 +285,12 @@ def export_gradebook(assignment_id: int, db: Session = Depends(get_db)):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+@router.get("/submissions/{submission_id}/code")
+def get_submission_code(submission_id: int):
+    cache_file = PAGE_CACHE_DIR / f"submission_{submission_id}" / "code_result.json"
+    if not cache_file.exists():
+        return {"has_code": False}
+    data = json.loads(cache_file.read_text(encoding="utf-8"))
+    data["has_code"] = True
+    return data

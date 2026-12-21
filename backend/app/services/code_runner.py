@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+import json
 
 from app.config import PAGE_CACHE_DIR
 from app.services.pdf_processor import process_pdf
@@ -119,6 +120,25 @@ def extract_and_run_csharp(submission_path: str | Path, submission_id: int) -> d
                 stderr = "Perintah `dotnet` tidak ditemukan."
     else:
         stderr = "Tidak ada file .cs ditemukan di dalam submission."
+
+    result_payload = {
+        "source_code": combined_source,
+        "cs_files": [c.name for c in cs_files],
+        "laprak_found": bool(laprak_files),
+        "laprak_filename": laprak_filename,
+        "laprak_image_paths": laprak_image_paths,
+        "laprak_text": laprak_text,
+        "run_ok": run_ok,
+        "stdout": stdout,
+        "stderr": stderr,
+        "timed_out": timed_out,
+    }
+
+    cache_file = PAGE_CACHE_DIR / f"submission_{submission_id}" / "code_result.json"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps(result_payload, ensure_ascii=False), encoding="utf-8")
+
+    return result_payload
 
     return {
         "source_code": combined_source,

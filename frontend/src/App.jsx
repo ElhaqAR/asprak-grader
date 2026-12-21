@@ -15,6 +15,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Pencil,
 } from 'lucide-react'
 import { api } from './api'
 
@@ -45,6 +46,8 @@ export default function App() {
   const [pageNum, setPageNum] = useState(1)
   const [pageEnd, setPageEnd] = useState(false)
   const [zoomed, setZoomed] = useState(false)
+  const [codeData, setCodeData] = useState(null)
+  const [centerTab, setCenterTab] = useState('pdf') // 'pdf' | 'code'
   const [expectedId, setExpectedId] = useState('')
   const [isLateUpload, setIsLateUpload] = useState(false)
 
@@ -55,6 +58,7 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [showCourseModal, setShowCourseModal] = useState(false)
   const [showAssignmentModal, setShowAssignmentModal] = useState(false)
+  const [editingAssignment, setEditingAssignment] = useState(null)
 
   const fileInputRef = useRef(null)
 
@@ -154,6 +158,33 @@ export default function App() {
     setScoreDrafts(drafts)
     setNoteDraft(activeSub.assistant_note || '')
   }, [activeSub?.id, activeSub?.status, activeSub?.ai_raw_json])
+
+  useEffect(() => {
+  let active = true
+  if (!activeSub || activeSub.status === 'pending') {
+    setCodeData(null)
+    setCenterTab('pdf')
+    return
+  }
+  api
+    .getSubmissionCode(activeSub.id)
+    .then((res) => {
+      if (!active) return
+      if (res?.has_code) {
+        setCodeData(res)
+        setCenterTab('code')
+      } else {
+        setCodeData(null)
+        setCenterTab('pdf')
+      }
+    })
+    .catch(() => {
+      if (active) setCodeData(null)
+    })
+  return () => {
+    active = false
+  }
+}, [activeSub?.id, activeSub?.status, activeSub?.ai_raw_json])
 
   const previewFinalScore = useMemo(() => {
     if (!activeSub) return 0
@@ -322,6 +353,16 @@ export default function App() {
 
           {activeAssignment && (
             <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => {
+                  setEditingAssignment(activeAssignment)
+                  setShowAssignmentModal(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                title="Edit modul & rubrik"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </button>
               <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
                 <input
                   type="checkbox"
@@ -452,60 +493,130 @@ export default function App() {
             ) : (
               <>
                 <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
-                  <span className="truncate text-xs text-slate-600">
-                    {activeSub.original_filename}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => {
-                        setPageNum((p) => Math.max(1, p - 1))
-                        setPageEnd(false)
-                      }}
-                      disabled={pageNum <= 1}
-                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="tabular-nums min-w-[54px] text-center text-xs font-medium text-slate-700">
-                      Hal {pageNum}
-                    </span>
-                    <button
-                      onClick={() => setPageNum((p) => p + 1)}
-                      disabled={pageEnd}
-                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      onClick={() => setZoomed((z) => !z)}
-                      className="ml-2 rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
-                      title={zoomed ? 'Fit layar' : 'Perbesar'}
-                    >
-                      {zoomed ? (
-                        <ZoomOut className="h-3.5 w-3.5" />
-                      ) : (
-                        <ZoomIn className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {codeData?.has_code ? (
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
+                        <button
+                          onClick={() => setCenterTab('code')}
+                          className={`rounded-md px-2.5 py-1 transition ${
+                            centerTab === 'code' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          Kode & Output
+                        </button>
+                        <button
+                          onClick={() => setCenterTab('pdf')}
+                          className={`rounded-md px-2.5 py-1 transition ${
+                            centerTab === 'pdf' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          Laprak (PDF)
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="truncate text-xs text-slate-600">{activeSub.original_filename}</span>
+                    )}
                   </div>
-                </div>
-                <div className="flex-1 overflow-auto p-4">
-                  {pageEnd ? (
-                    <div className="flex h-full items-center justify-center text-xs text-slate-500">
-                      Akhir halaman PDF. Klik tombol sebelumnya untuk kembali.
+
+                  {centerTab === 'pdf' && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          setPageNum((p) => Math.max(1, p - 1))
+                          setPageEnd(false)
+                        }}
+                        disabled={pageNum <= 1}
+                        className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="tabular-nums min-w-[54px] text-center text-xs font-medium text-slate-700">
+                        Hal {pageNum}
+                      </span>
+                      <button
+                        onClick={() => setPageNum((p) => p + 1)}
+                        disabled={pageEnd}
+                        className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setZoomed((z) => !z)}
+                        className="ml-2 rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                        title={zoomed ? 'Fit layar' : 'Perbesar'}
+                      >
+                        {zoomed ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
+                      </button>
                     </div>
-                  ) : (
-                    <img
-                      key={`${activeSub.id}-${pageNum}`}
-                      src={api.pageImageUrl(activeSub.id, pageNum)}
-                      alt={`Halaman ${pageNum}`}
-                      onError={() => setPageEnd(true)}
-                      className={`mx-auto rounded border border-slate-200 bg-white shadow-sm ${
-                        zoomed ? 'max-w-none w-[160%]' : 'max-w-full'
-                      }`}
-                    />
                   )}
                 </div>
+
+                {centerTab === 'code' && codeData?.has_code ? (
+                  <div className="flex-1 overflow-auto p-4 space-y-4">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${
+                          codeData.run_ok
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-rose-200 bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {codeData.timed_out
+                          ? 'Timeout'
+                          : codeData.run_ok
+                          ? 'dotnet run: Berhasil'
+                          : 'dotnet run: Error'}
+                      </span>
+                      <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                        File .cs: {codeData.cs_files?.join(', ') || '-'}
+                      </span>
+                      <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                        Laprak: {codeData.laprak_found ? codeData.laprak_filename : 'Tidak ada'}
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-slate-100">
+                      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Terminal Output
+                      </div>
+                      <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-emerald-300">
+                        {codeData.stdout || '(tidak ada output stdout)'}
+                      </pre>
+                      {codeData.stderr && (
+                        <pre className="mt-3 whitespace-pre-wrap border-t border-slate-800 pt-2 font-mono text-xs text-rose-300">
+                          {codeData.stderr}
+                        </pre>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Source Code (.cs)
+                      </div>
+                      <pre className="overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-slate-800">
+                        {codeData.source_code || '(tidak ada kode .cs)'}
+                      </pre>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 overflow-auto p-4">
+                    {pageEnd ? (
+                      <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                        Tidak ada halaman PDF (atau laprak berformat .docx).
+                      </div>
+                    ) : (
+                      <img
+                        key={`${activeSub.id}-${pageNum}`}
+                        src={api.pageImageUrl(activeSub.id, pageNum)}
+                        alt={`Halaman ${pageNum}`}
+                        onError={() => setPageEnd(true)}
+                        className={`mx-auto rounded border border-slate-200 bg-white shadow-sm ${
+                          zoomed ? 'max-w-none w-[160%]' : 'max-w-full'
+                        }`}
+                      />
+                    )}
+                  </div>
+                )}
               </>
             )}
           </section>
@@ -707,12 +818,17 @@ export default function App() {
       {showAssignmentModal && activeCourse && (
         <CreateAssignmentModal
           courseId={activeCourse.id}
-          onClose={() => setShowAssignmentModal(false)}
+          initialData={editingAssignment}
+          onClose={() => {
+            setShowAssignmentModal(false)
+            setEditingAssignment(null)
+          }}
           onCreated={async (a) => {
             setShowAssignmentModal(false)
+            setEditingAssignment(null)
             await loadAssignments(activeCourse.id)
             setSelectedAssignmentId(a.id)
-            showToast(`Modul "${a.title}" dibuat.`)
+            showToast(editingAssignment ? `Modul "${a.title}" diperbarui.` : `Modul "${a.title}" dibuat.`)
           }}
           onError={(msg) => showToast(msg, 'error')}
         />
@@ -764,13 +880,21 @@ function CreateCourseModal({ onClose, onCreated, onError }) {
   )
 }
 
-function CreateAssignmentModal({ courseId, onClose, onCreated, onError }) {
-  const [title, setTitle] = useState('')
-  const [instructions, setInstructions] = useState('')
-  const [criteria, setCriteria] = useState([
-    { name: 'Format & Screenshot Full Screen', max_score: 20, weight: 1, ai_guideline: '' },
-    { name: 'Kelengkapan & Kesesuaian Hasil', max_score: 80, weight: 1, ai_guideline: '' },
-  ])
+function CreateAssignmentModal({ courseId, initialData, onClose, onCreated, onError }) {
+  const isEdit = Boolean(initialData)
+  const [title, setTitle] = useState(initialData?.title || '')
+  const [instructions, setInstructions] = useState(initialData?.instructions || '')
+  const [criteria, setCriteria] = useState(
+    initialData?.criteria?.length
+      ? [...initialData.criteria]
+          .sort((a, b) => a.order_index - b.order_index)
+          .map((c) => ({ ...c }))
+      : [
+          { name: 'Kerapihan', max_score: 95, weight: 0.3, ai_guideline: '' },
+          { name: 'Kesesuaian', max_score: 95, weight: 0.3, ai_guideline: '' },
+          { name: 'Laprak', max_score: 95, weight: 0.4, ai_guideline: '' },
+        ]
+  )
 
   const updateCrit = (idx, key, val) => {
     setCriteria((prev) => prev.map((c, i) => (i === idx ? { ...c, [key]: val } : c)))
@@ -779,17 +903,21 @@ function CreateAssignmentModal({ courseId, onClose, onCreated, onError }) {
   const submit = async (e) => {
     e.preventDefault()
     try {
-      const data = await api.createAssignment({
-        course_id: courseId,
+      const payload = {
         title,
         instructions: instructions || null,
         criteria: criteria.map((c, i) => ({
-          ...c,
+          id: c.id ?? null,
+          name: c.name,
           max_score: Number(c.max_score),
           weight: Number(c.weight),
+          ai_guideline: c.ai_guideline || null,
           order_index: i + 1,
         })),
-      })
+      }
+      const data = isEdit
+        ? await api.updateAssignment(initialData.id, payload)
+        : await api.createAssignment({ course_id: courseId, ...payload })
       onCreated(data)
     } catch (err) {
       onError(err.message)
@@ -798,35 +926,87 @@ function CreateAssignmentModal({ courseId, onClose, onCreated, onError }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
-      <form onSubmit={submit} className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+      <form
+        onSubmit={submit}
+        className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 space-y-3"
+      >
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Tambah Modul & Rubrik</h3>
+          <h3 className="text-sm font-semibold">{isEdit ? 'Edit Modul & Rubrik' : 'Tambah Modul & Rubrik'}</h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Judul modul (mis. Modul 1 - Procurement Process)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
-        <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Instruksi soal singkat..." className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" />
+        <input
+          required
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Judul modul"
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+        />
+        <textarea
+          rows={2}
+          value={instructions}
+          onChange={(e) => setInstructions(e.target.value)}
+          placeholder="Instruksi soal singkat..."
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+        />
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-600">Kriteria Rubrik</span>
-            <button type="button" onClick={() => setCriteria((p) => [...p, { name: '', max_score: 20, weight: 1, ai_guideline: '' }])} className="text-xs text-slate-600 hover:text-slate-900">
+            <span className="text-xs font-medium text-slate-600">Kriteria (Nama · Maks · Bobot)</span>
+            <button
+              type="button"
+              onClick={() => setCriteria((p) => [...p, { name: '', max_score: 95, weight: 0.3, ai_guideline: '' }])}
+              className="text-xs text-slate-600 hover:text-slate-900"
+            >
               + Kriteria
             </button>
           </div>
           {criteria.map((c, idx) => (
             <div key={idx} className="rounded-lg border border-slate-200 p-2.5 space-y-2">
               <div className="flex gap-2">
-                <input required value={c.name} onChange={(e) => updateCrit(idx, 'name', e.target.value)} placeholder="Nama kriteria" className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs" />
-                <input type="number" required value={c.max_score} onChange={(e) => updateCrit(idx, 'max_score', e.target.value)} className="w-20 rounded border border-slate-200 px-2 py-1 text-xs" />
+                <input
+                  required
+                  value={c.name}
+                  onChange={(e) => updateCrit(idx, 'name', e.target.value)}
+                  placeholder="Nama kriteria"
+                  className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs"
+                />
+                <input
+                  type="number"
+                  required
+                  value={c.max_score}
+                  onChange={(e) => updateCrit(idx, 'max_score', e.target.value)}
+                  placeholder="Maks"
+                  title="Skor maksimal"
+                  className="w-16 rounded border border-slate-200 px-2 py-1 text-xs"
+                />
+                <input
+                  type="number"
+                  step="0.05"
+                  required
+                  value={c.weight}
+                  onChange={(e) => updateCrit(idx, 'weight', e.target.value)}
+                  placeholder="Bobot"
+                  title="Bobot (mis. 0.3 untuk 30%)"
+                  className="w-16 rounded border border-slate-200 px-2 py-1 text-xs"
+                />
               </div>
-              <input value={c.ai_guideline} onChange={(e) => updateCrit(idx, 'ai_guideline', e.target.value)} placeholder="Panduan penilaian untuk AI..." className="w-full rounded border border-slate-200 px-2 py-1 text-xs" />
+              <input
+                value={c.ai_guideline || ''}
+                onChange={(e) => updateCrit(idx, 'ai_guideline', e.target.value)}
+                placeholder="Panduan penilaian untuk AI..."
+                className="w-full rounded border border-slate-200 px-2 py-1 text-xs"
+              />
             </div>
           ))}
         </div>
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Batal</button>
-          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white">Simpan</button>
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">
+            Batal
+          </button>
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white">
+            Simpan
+          </button>
         </div>
       </form>
     </div>

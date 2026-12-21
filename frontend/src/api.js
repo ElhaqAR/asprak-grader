@@ -44,6 +44,15 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+    
   pageImageUrl: (submissionId, pageNum) => `/api/submissions/${submissionId}/pages/${pageNum}`,
   exportUrl: (assignmentId) => `/api/assignments/${assignmentId}/export`,
+  getSubmissionCode: (submissionId) => req(`/submissions/${submissionId}/code`),
+
+  updateAssignment: (assignmentId, data) =>
+    req(`/assignments/${assignmentId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
 }
