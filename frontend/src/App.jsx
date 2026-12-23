@@ -18,6 +18,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import { api } from './api'
+import SapPanel from './SapPanel'
 
 const STATUS_STYLE = {
   pending: 'bg-slate-100 text-slate-600 border-slate-200',
@@ -59,6 +60,8 @@ export default function App() {
   const [showCourseModal, setShowCourseModal] = useState(false)
   const [showAssignmentModal, setShowAssignmentModal] = useState(false)
   const [editingAssignment, setEditingAssignment] = useState(null)
+
+  const [showSapPanel, setShowSapPanel] = useState(false)
 
   const fileInputRef = useRef(null)
 
@@ -351,58 +354,71 @@ export default function App() {
             )}
           </div>
 
-          {activeAssignment && (
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5">
+            {activeCourse && (
               <button
-                onClick={() => {
-                  setEditingAssignment(activeAssignment)
-                  setShowAssignmentModal(true)
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                title="Edit modul & rubrik"
+                type="button"
+                onClick={() => setShowSapPanel(true)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                <Pencil className="h-3.5 w-3.5" /> Edit
+                SAP Generator
               </button>
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+            )}
+
+            {activeAssignment && (
+              <>
+                <button
+                  onClick={() => {
+                    setEditingAssignment(activeAssignment)
+                    setShowAssignmentModal(true)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  title="Edit modul & rubrik"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit
+                </button>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={isLateUpload}
+                    onChange={(e) => setIsLateUpload(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Terlambat
+                </label>
+
                 <input
-                  type="checkbox"
-                  checked={isLateUpload}
-                  onChange={(e) => setIsLateUpload(e.target.checked)}
-                  className="rounded border-slate-300"
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.zip,.cs"
+                  className="hidden"
+                  onChange={handleUpload}
                 />
-                Terlambat
-              </label>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept=".pdf,.zip,.cs"
-                className="hidden"
-                onChange={handleUpload}
-              />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy === 'upload'}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {busy === 'upload' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                Upload File
-              </button>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy === 'upload'}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {busy === 'upload' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  Upload File
+                </button>
 
-              <a
-                href={api.exportUrl(activeAssignment.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export Excel
-              </a>
-            </div>
-          )}
+                <a
+                  href={api.exportUrl(activeAssignment.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Excel
+                </a>
+              </>
+            )}
+          </div>
         </header>
 
         {/* Workspace Split */}
@@ -833,6 +849,14 @@ export default function App() {
           onError={(msg) => showToast(msg, 'error')}
         />
       )}
+      
+      {showSapPanel && (
+        <SapPanel
+          courseId={selectedCourseId}
+          courseName={activeCourse?.name}
+          onClose={() => setShowSapPanel(false)}
+        />
+      )}      
     </div>
   )
 }

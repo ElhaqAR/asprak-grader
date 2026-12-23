@@ -7,6 +7,7 @@ from app.config import DB_PATH, GEMINI_API_KEY, GEMINI_MODEL
 from app.database import Base, engine
 from app import models  # noqa: F401  (pastikan semua tabel terdaftar sebelum create_all)
 from app.routers import assignments, courses, submissions
+from app.routers import courses, assignments, submissions, sap
 
 
 @asynccontextmanager
@@ -41,3 +42,4 @@ def health_check():
 app.include_router(courses.router)
 app.include_router(assignments.router)
 app.include_router(submissions.router)
+app.include_router(sap.router)
