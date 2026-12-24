@@ -855,6 +855,13 @@ export default function App() {
           courseId={selectedCourseId}
           courseName={activeCourse?.name}
           onClose={() => setShowSapPanel(false)}
+          onSaved={async (assignmentId, submissionId) => {
+            setShowSapPanel(false)
+            await loadAssignments(selectedCourseId)
+            setSelectedAssignmentId(assignmentId)
+            await loadSubmissions(assignmentId, submissionId)
+            showToast('Nilai SAP berhasil disimpan ke modul & antrean.')
+          }}
         />
       )}      
     </div>
