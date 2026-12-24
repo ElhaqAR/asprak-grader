@@ -1,0 +1,818 @@
+{
+  "MODUL 1 - JURNAL": [
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-1 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "2",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-1 · Task 2 · Poin 1",
+      "jumlah_ss": 6,
+      "nilai_maks": 17.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "2",
+      "poin": "2",
+      "label": "Unit 2 · Ex 2-1 · Task 2 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "3",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-1 · Task 3 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "3",
+      "poin": "2",
+      "label": "Unit 2 · Ex 2-1 · Task 3 · Poin 2",
+      "jumlah_ss": 2,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-1",
+      "task": "3",
+      "poin": "3",
+      "label": "Unit 2 · Ex 2-1 · Task 3 · Poin 3",
+      "jumlah_ss": 3,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-2 · Task 1 · Poin 1",
+      "jumlah_ss": 1,
+      "nilai_maks": 3.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 2 · Ex 2-2 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 3.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-2",
+      "task": "2",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-2 · Task 2 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-3",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-3 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-3",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 2 · Ex 2-3 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-3",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 2 · Ex 2-3 · Task 1 · Poin 3",
+      "jumlah_ss": 3,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    }
+  ],
+  "MODUL 1 - TAKE HOME": [
+    {
+      "unit": "2",
+      "exercise": "2-4",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 2 · Ex 2-4 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 6.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-4",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 2 · Ex 2-4 · Task 1 · Poin 2",
+      "jumlah_ss": 2,
+      "nilai_maks": 6.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-4",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 2 · Ex 2-4 · Task 1 · Poin 3",
+      "jumlah_ss": 2,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "2",
+      "exercise": "2-4",
+      "task": "1",
+      "poin": "4",
+      "label": "Unit 2 · Ex 2-4 · Task 1 · Poin 4",
+      "jumlah_ss": 2,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 3 · Ex 3-1 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-1",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 3 · Ex 3-1 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 2.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-1",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 3 · Ex 3-1 · Task 1 · Poin 3",
+      "jumlah_ss": 2,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-1",
+      "task": "1",
+      "poin": "4",
+      "label": "Unit 3 · Ex 3-1 · Task 1 · Poin 4",
+      "jumlah_ss": 4,
+      "nilai_maks": 10.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-1",
+      "task": "1",
+      "poin": "5",
+      "label": "Unit 3 · Ex 3-1 · Task 1 · Poin 5",
+      "jumlah_ss": 5,
+      "nilai_maks": 10.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 3 · Ex 3-2 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 3 · Ex 3-2 · Task 1 · Poin 2",
+      "jumlah_ss": 4,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-3",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 3 · Ex 3-3 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "3-3",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 3 · Ex 3-3 · Task 1 · Poin 2",
+      "jumlah_ss": 10,
+      "nilai_maks": 21.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "3",
+      "exercise": "FEEDBACK",
+      "task": "",
+      "poin": "",
+      "label": "FEEDBACK",
+      "jumlah_ss": 0,
+      "nilai_maks": 5.0,
+      "is_feedback": true
+    }
+  ],
+  "MODUL 2 - JURNAL": [
+    {
+      "unit": "4",
+      "exercise": "4-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-1 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 19.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-1",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-1 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-2 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 15.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-2 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-3",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-3 · Task 1 · Poin 1",
+      "jumlah_ss": 6,
+      "nilai_maks": 22.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-4",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-4 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-4",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-4 · Task 1 · Poin 2",
+      "jumlah_ss": 4,
+      "nilai_maks": 15.0,
+      "is_feedback": false
+    }
+  ],
+  "MODUL 2 - TAKE HOME": [
+    {
+      "unit": "4",
+      "exercise": "4-5",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-5 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-5",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-5 · Task 1 · Poin 2",
+      "jumlah_ss": 5,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-6",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-6 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-6",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-6 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-7",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-7 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-7",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-7 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 2.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-7",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 4 · Ex 4-7 · Task 1 · Poin 3",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-8",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-8 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-9",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 4 · Ex 4-9 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-9",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 4 · Ex 4-9 · Task 1 · Poin 2",
+      "jumlah_ss": 5,
+      "nilai_maks": 11.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-9",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 4 · Ex 4-9 · Task 1 · Poin 3",
+      "jumlah_ss": 4,
+      "nilai_maks": 9.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "4-9",
+      "task": "1",
+      "poin": "4",
+      "label": "Unit 4 · Ex 4-9 · Task 1 · Poin 4",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "4",
+      "exercise": "FEEDBACK",
+      "task": "",
+      "poin": "",
+      "label": "FEEDBACK",
+      "jumlah_ss": 0,
+      "nilai_maks": 5.0,
+      "is_feedback": true
+    }
+  ],
+  "MODUL 3 - JURNAL": [
+    {
+      "unit": "5",
+      "exercise": "5-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 5 · Ex 5-1 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-1",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 5 · Ex 5-1 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 10.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-1",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 5 · Ex 5-1 · Task 1 · Poin 3",
+      "jumlah_ss": 3,
+      "nilai_maks": 10.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 5 · Ex 5-2 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 7.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 5 · Ex 5-2 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-2",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 5 · Ex 5-2 · Task 1 · Poin 3",
+      "jumlah_ss": 6,
+      "nilai_maks": 20.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-3",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 5 · Ex 5-3 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-3",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 5 · Ex 5-3 · Task 1 · Poin 2",
+      "jumlah_ss": 2,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-3",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 5 · Ex 5-3 · Task 1 · Poin 3",
+      "jumlah_ss": 5,
+      "nilai_maks": 17.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-3",
+      "task": "1",
+      "poin": "4",
+      "label": "Unit 5 · Ex 5-3 · Task 1 · Poin 4",
+      "jumlah_ss": 2,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    }
+  ],
+  "MODUL 3 - TAKE HOME": [
+    {
+      "unit": "5",
+      "exercise": "5-4",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 5 · Ex 5-4 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 20.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-4",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 5 · Ex 5-4 · Task 1 · Poin 2",
+      "jumlah_ss": 2,
+      "nilai_maks": 25.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-5",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 5 · Ex 5-5 · Task 1 · Poin 1",
+      "jumlah_ss": 4,
+      "nilai_maks": 25.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "5-5",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 5 · Ex 5-5 · Task 1 · Poin 2",
+      "jumlah_ss": 3,
+      "nilai_maks": 25.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "5",
+      "exercise": "FEEDBACK",
+      "task": "",
+      "poin": "",
+      "label": "FEEDBACK",
+      "jumlah_ss": 0,
+      "nilai_maks": 5.0,
+      "is_feedback": true
+    }
+  ],
+  "MODUL 4 - JURNAL": [
+    {
+      "unit": "6",
+      "exercise": "6-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 6 · Ex 6-1 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-1",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 6 · Ex 6-1 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 8.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-1",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 6 · Ex 6-1 · Task 1 · Poin 3",
+      "jumlah_ss": 5,
+      "nilai_maks": 14.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 1",
+      "jumlah_ss": 3,
+      "nilai_maks": 14.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 2",
+      "jumlah_ss": 4,
+      "nilai_maks": 14.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 3",
+      "jumlah_ss": 2,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "4",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 4",
+      "jumlah_ss": 3,
+      "nilai_maks": 10.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "5",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 5",
+      "jumlah_ss": 1,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "6",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 6",
+      "jumlah_ss": 1,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "7",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 7",
+      "jumlah_ss": 1,
+      "nilai_maks": 4.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-2",
+      "task": "1",
+      "poin": "8",
+      "label": "Unit 6 · Ex 6-2 · Task 1 · Poin 8",
+      "jumlah_ss": 1,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-3",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 6 · Ex 6-3 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "6",
+      "exercise": "6-3",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 6 · Ex 6-3 · Task 1 · Poin 2",
+      "jumlah_ss": 1,
+      "nilai_maks": 5.0,
+      "is_feedback": false
+    }
+  ],
+  "MODUL 4 - TAKE HOME": [
+    {
+      "unit": "6",
+      "exercise": "6-4",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 6 · Ex 6-4 · Task 1 · Poin 1",
+      "jumlah_ss": 8,
+      "nilai_maks": 25.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "7",
+      "exercise": "7-1",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 7 · Ex 7-1 · Task 1 · Poin 1",
+      "jumlah_ss": 2,
+      "nilai_maks": 15.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "7",
+      "exercise": "7-2",
+      "task": "1",
+      "poin": "1",
+      "label": "Unit 7 · Ex 7-2 · Task 1 · Poin 1",
+      "jumlah_ss": 6,
+      "nilai_maks": 20.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "7",
+      "exercise": "7-2",
+      "task": "1",
+      "poin": "2",
+      "label": "Unit 7 · Ex 7-2 · Task 1 · Poin 2",
+      "jumlah_ss": 4,
+      "nilai_maks": 15.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "7",
+      "exercise": "7-2",
+      "task": "1",
+      "poin": "3",
+      "label": "Unit 7 · Ex 7-2 · Task 1 · Poin 3",
+      "jumlah_ss": 3,
+      "nilai_maks": 20.0,
+      "is_feedback": false
+    },
+    {
+      "unit": "7",
+      "exercise": "FEEDBACK",
+      "task": "",
+      "poin": "",
+      "label": "FEEDBACK",
+      "jumlah_ss": 0,
+      "nilai_maks": 5.0,
+      "is_feedback": true
+    }
+  ]
+}
