@@ -11,14 +11,12 @@ from app.services.sap_calculator import calculate_sap_score, get_template
 
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-# Format wajib dari halaman Rules:
-# KODEASISTEN_JURNALX_NAMA LENGKAP_NIM_KELAS (contoh: DIKA_JURNAL1_FAZRIEL_102042400039_24-03)
-# KODEASISTEN_TAKEHOMEX_NAMA LENGKAP_NIM_KELAS (contoh: FZRL_TAKEHOME1_ANDHIKA_102042430022_24-01)
 FILENAME_PATTERN = re.compile(
     r"^[A-Za-z0-9]+_(JURNAL|TAKEHOME)\d+_.+?_\d{8,14}_[A-Za-z0-9]+-[A-Za-z0-9]+\.pdf$",
     re.IGNORECASE,
 )
-NIM_PATTERN = re.compile(r"\b(\d{10,14})\b")
+# Pakai lookbehind/lookahead angka agar tetap cocok saat diapit underscore '_' (mis. _110012600183_)
+NIM_PATTERN = re.compile(r"(?<!\d)(\d{10,14})(?!\d)")
 
 
 def extract_nim_from_filename(filename: str) -> str:
@@ -45,11 +43,9 @@ def render_pdf_pages_jpeg(pdf_bytes: bytes, max_pages: int = 36, dpi: int = 100)
     zoom = dpi / 72.0
     mat = fitz.Matrix(zoom, zoom)
 
-    # Lewati cover/tim penyusun/penutup yang biasanya ada di halaman 1-3 dan 2 halaman terakhir
-    # jika total halaman cukup panjang (>= 8), supaya hemat token & lebih cepat.
     if total_pages >= 8:
-        start_idx = 3  # mulai halaman 4 (Rules / awal konten)
-        end_idx = total_pages - 2  # buang Reference & Terimakasih
+        start_idx = 3
+        end_idx = total_pages - 2
     else:
         start_idx = 0
         end_idx = total_pages
@@ -86,10 +82,10 @@ def _build_prompt(
         if assume_explanation_ok
         else (
             "Mode penilai KETAT sesuai tabel KRITERIA NILAI:\n"
-            "- A (1.00): SS ada + Full screen (taskbar jam/tanggal terlihat) + Penjelasan buatan mahasiswa ada\n"
+            "- A (1.00): SS ada + Full screen (taskbar jam/tanggal terlihat) + Penjelasan buatan mahasiswa ada (bukan sekadar copy-paste teks soal template)\n"
             "- B (0.75): SS ada + Tidak full screen/terpotong + Penjelasan buatan mahasiswa ada\n"
             "- C (0.50): SS tidak ada + Penjelasan buatan mahasiswa ada\n"
-            "- D (0.50): SS ada + Full screen (taskbar jam/tanggal terlihat) + Penjelasan buatan mahasiswa TIDAK ada (hanya teks soal template)\n"
+            "- D (0.50): SS ada + Full screen (taskbar jam/tanggal terlihat) + Penjelasan buatan mahasiswa TIDAK ada (hanya instruksi soal template)\n"
             "- E (0.25): SS ada + Tidak full screen/terpotong + Penjelasan buatan mahasiswa TIDAK ada\n"
             "- F (0.00): Kosong / masih placeholder 'Steps.. Screenshot fullscreen..' tanpa SS dan tanpa penjelasan"
         )
@@ -104,7 +100,7 @@ Daftar item template yang WAJIB dipetakan (urut dari atas ke bawah sesuai alur l
 Catatan pemetaan penting untuk laporan SAP01:
 - Pada beberapa PDF, bagian lanjutan tidak selalu mengulang nomor Exercise persis sama dengan Excel (contoh: di Take Home 1, bagian 'SYSTEM WIDE CONCEPTS' menampilkan judul 'Exercise 2-1' dan 'Exercise 2-2' yang di template Excel dipetakan berurutan ke Unit 3 · Ex 3-1, Ex 3-2, dan Ex 3-3; di Jurnal 1, bagian 'Navigating in the SAP System' dan 'Creating Favorites Using the Menu' dipetakan berurutan ke Ex 2-2 dan Ex 2-3). Cocokkan berdasarkan URUTAN bagian, Task, dan Poin!
 - Halaman Cover, Tim Penyusun, Rules, Reference, dan Terimakasih bukan item penilaian.
-- Perhatikan setiap screenshot: apakah taskbar Windows bawah (tanggal & jam) terlihat utuh (= full screen) atau terpotong (= tidak full screen).
+- Perhatikan setiap screenshot dengan cermat: apakah taskbar Windows bawah (tanggal & jam) terlihat utuh (= full screen) atau terpotong (= tidak full screen). Masukkan nomor halaman screenshot yang terpotong ke `non_fullscreen_pages`.
 - Cari **User ID SAP** mahasiswa (pola umum seperti `05SAP01K-21`, `05SCM5K-15`, dll.) yang biasanya muncul di layar Login, title bar `User Menu for ...`, `Maintain User Profile`, atau status bar kanan atas.
 
 Aturan kategori A–F:

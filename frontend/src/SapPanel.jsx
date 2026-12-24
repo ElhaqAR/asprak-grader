@@ -6,6 +6,7 @@ import {
   FileText,
   Loader2,
   RotateCcw,
+  Save,
   ShieldAlert,
   Sparkles,
   Upload,
@@ -32,7 +33,7 @@ async function reqJson(url, options = {}) {
   return data
 }
 
-export default function SapPanel({ courseId, courseName, onClose }) {
+export default function SapPanel({ courseId, courseName, onClose, onSaved }) {
   const [tab, setTab] = useState('calc') // 'calc' | 'roster'
   const [templates, setTemplates] = useState([])
   const [selectedKey, setSelectedKey] = useState('')
@@ -43,9 +44,11 @@ export default function SapPanel({ courseId, courseName, onClose }) {
   const [penaltyPoints, setPenaltyPoints] = useState(0)
   const [calcResult, setCalcResult] = useState(null)
 
+  const [pdfFile, setPdfFile] = useState(null)
   const [pdfNimOverride, setPdfNimOverride] = useState('')
   const [assumeExplanationOk, setAssumeExplanationOk] = useState(false)
   const [analyzingPdf, setAnalyzingPdf] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [aiResult, setAiResult] = useState(null)
 
   const [roster, setRoster] = useState([])
@@ -82,6 +85,7 @@ export default function SapPanel({ courseId, courseName, onClose }) {
         setPenaltyPoints(0)
         setCalcResult(null)
         setAiResult(null)
+        setPdfFile(null)
       })
       .catch((e) => notify(e.message, 'error'))
       .finally(() => setLoading(false))
@@ -100,28 +104,29 @@ export default function SapPanel({ courseId, courseName, onClose }) {
 
   const hasFeedback = useMemo(() => items.some((i) => i.is_feedback), [items])
 
-  const runCalculate = async (nextCounts = rowCounts, nextFb = feedbackScore, nextPen = penaltyPoints) => {
-    if (!selectedKey || items.length === 0) return
-    const rows = items
+  const buildRowsPayload = (counts = rowCounts) =>
+    items
       .map((item, index) => ({ item, index }))
       .filter(({ item }) => !item.is_feedback)
       .map(({ index }) => ({
         index,
-        A: Number(nextCounts[index]?.A || 0),
-        B: Number(nextCounts[index]?.B || 0),
-        C: Number(nextCounts[index]?.C || 0),
-        D: Number(nextCounts[index]?.D || 0),
-        E: Number(nextCounts[index]?.E || 0),
-        F: Number(nextCounts[index]?.F || 0),
+        A: Number(counts[index]?.A || 0),
+        B: Number(counts[index]?.B || 0),
+        C: Number(counts[index]?.C || 0),
+        D: Number(counts[index]?.D || 0),
+        E: Number(counts[index]?.E || 0),
+        F: Number(counts[index]?.F || 0),
       }))
 
+  const runCalculate = async (nextCounts = rowCounts, nextFb = feedbackScore, nextPen = penaltyPoints) => {
+    if (!selectedKey || items.length === 0) return
     try {
       const result = await reqJson('/api/sap/calculate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           template_key: selectedKey,
-          rows,
+          rows: buildRowsPayload(nextCounts),
           feedback_score: Number(nextFb || 0),
           penalty_points: Number(nextPen || 0),
         }),
@@ -162,6 +167,7 @@ export default function SapPanel({ courseId, courseName, onClose }) {
     setFeedbackScore(0)
     setPenaltyPoints(0)
     setAiResult(null)
+    setPdfFile(null)
     runCalculate({}, 0, 0)
   }
 
@@ -170,6 +176,7 @@ export default function SapPanel({ courseId, courseName, onClose }) {
     e.target.value = ''
     if (!file || !selectedKey) return
 
+    setPdfFile(file)
     const form = new FormData()
     form.append('file', file)
     form.append('template_key', selectedKey)
@@ -214,6 +221,52 @@ export default function SapPanel({ courseId, courseName, onClose }) {
       notify(err.message, 'error')
     } finally {
       setAnalyzingPdf(false)
+    }
+  }
+
+  const handleSaveToModule = async () => {
+    if (!courseId || !selectedKey || !pdfFile) {
+      notify('Upload file PDF praktikan terlebih dahulu.', 'error')
+      return
+    }
+    const notesParts = []
+    if (aiResult && !aiResult.filename_check?.filename_ok) {
+      notesParts.push('Format nama file tidak sesuai aturan (-7)')
+    }
+    if (aiResult?.non_fullscreen_pages?.length > 0) {
+      notesParts.push(`SS tidak full screen: Hal ${aiResult.non_fullscreen_pages.join(', ')} (-1)`)
+    }
+
+    const form = new FormData()
+    form.append('file', pdfFile)
+    form.append('course_id', String(courseId))
+    form.append('template_key', selectedKey)
+    form.append('rows_json', JSON.stringify(buildRowsPayload()))
+    form.append('row_notes_json', JSON.stringify(rowNotes))
+    form.append('feedback_score', String(feedbackScore || 0))
+    form.append('penalty_points', String(penaltyPoints || 0))
+    form.append('penalty_note', notesParts.join(' · '))
+    form.append('nim', pdfNimOverride.trim() || aiResult?.detected_nim || '')
+    form.append('student_name', aiResult?.roster_check?.name || '')
+    form.append('class_name', aiResult?.roster_check?.class_name || '')
+    form.append('primary_sap_user_id', aiResult?.primary_sap_user_id || '')
+    form.append('non_fullscreen_pages_json', JSON.stringify(aiResult?.non_fullscreen_pages || []))
+    form.append('summary', aiResult?.summary || '')
+
+    setSaving(true)
+    try {
+      const res = await reqJson('/api/sap/save-submission', {
+        method: 'POST',
+        body: form,
+      })
+      notify(`Tersimpan ke modul "${res.assignment_title}" — Nilai ${res.final_score}`)
+      if (onSaved) {
+        onSaved(res.assignment_id, res.submission_id)
+      }
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -318,7 +371,6 @@ export default function SapPanel({ courseId, courseName, onClose }) {
         {/* Body */}
         {tab === 'calc' ? (
           <>
-            {/* Template selector + AI PDF Upload */}
             <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <select
@@ -404,7 +456,6 @@ export default function SapPanel({ courseId, courseName, onClose }) {
             </div>
 
             <div className="flex-1 overflow-auto px-5 py-3">
-              {/* AI Detection Summary Banner */}
               {aiResult && (
                 <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -550,7 +601,7 @@ export default function SapPanel({ courseId, courseName, onClose }) {
               )}
             </div>
 
-            {/* Footer totals */}
+            {/* Footer totals + Simpan ke Modul */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3">
               <div className="flex items-center gap-2 text-xs">
                 <label className="text-slate-600">Penalti (poin):</label>
@@ -566,7 +617,7 @@ export default function SapPanel({ courseId, courseName, onClose }) {
                   }}
                   className="tabular-nums w-20 rounded-md border border-slate-200 bg-white px-2 py-1 text-center outline-none focus:border-slate-400"
                 />
-                <span className="text-[11px] text-slate-400">contoh: 7 salah nama · 1 no full · 5 telat</span>
+                <span className="text-[11px] text-slate-400">7 salah nama · 1 no full · 5 telat</span>
               </div>
 
               <div className="flex items-center gap-5 text-xs">
@@ -582,13 +633,21 @@ export default function SapPanel({ courseId, courseName, onClose }) {
                     {(calcResult?.final_score ?? 0).toFixed(2)}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleSaveToModule}
+                  disabled={saving || !pdfFile || !courseId}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Simpan ke Modul
+                </button>
               </div>
             </div>
           </>
         ) : (
           <div className="flex-1 overflow-auto p-5">
             <div className="grid gap-4 md:grid-cols-2">
-              {/* Upload CSV */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
                 <h3 className="text-xs font-semibold text-slate-900">1. Import CSV Roster Mahasiswa</h3>
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -601,7 +660,6 @@ export default function SapPanel({ courseId, courseName, onClose }) {
                 </label>
               </div>
 
-              {/* Check SAP User ID */}
               <form onSubmit={handleCheckSap} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
                 <h3 className="text-xs font-semibold text-slate-900">2. Cek Kecocokan User ID SAP</h3>
                 <div className="mt-2.5 flex flex-wrap gap-2">
@@ -655,7 +713,6 @@ export default function SapPanel({ courseId, courseName, onClose }) {
               </form>
             </div>
 
-            {/* Roster Table */}
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-slate-900">
