@@ -6,3 +6,4 @@ data/
 sample_submissions/
 frontend/node_modules/
 frontend/dist/
+!backend/app/data/sap_templates.json
