@@ -54,6 +54,7 @@ export default function App() {
 
   const [scoreDrafts, setScoreDrafts] = useState({})
   const [noteDraft, setNoteDraft] = useState('')
+  const [penaltyDraft, setPenaltyDraft] = useState(0)
 
   const [busy, setBusy] = useState('')
   const [toast, setToast] = useState(null)
@@ -149,9 +150,11 @@ export default function App() {
     setPageNum(1)
     setPageEnd(false)
     setZoomed(false)
+    setPenaltyDraft(activeSub?.auto_penalty_score ?? 0)
     if (!activeSub) {
       setScoreDrafts({})
       setNoteDraft('')
+      setPenaltyDraft(0)
       return
     }
     const drafts = {}
@@ -195,7 +198,7 @@ export default function App() {
       const val = Number(scoreDrafts[c.id] ?? 0)
       return sum + val * Number(c.weight ?? 1)
     }, 0)
-    return Math.max(0, Number((raw - (activeSub.auto_penalty_score || 0)).toFixed(2)))
+    return Math.max(0, Number((raw - Math.max(0, Number(penaltyDraft || 0))).toFixed(2)))
   }, [activeSub, criteria, scoreDrafts])
 
   const handleUpload = async (e) => {
@@ -240,6 +243,7 @@ export default function App() {
           final_score: Number(scoreDrafts[c.id] ?? 0),
         })),
         assistant_note: noteDraft || null,
+        penalty_score: Math.max(0, Number(penaltyDraft || 0)),
       }
       const res = await api.reviewSubmission(activeSub.id, payload)
       showToast(`Review disimpan — Nilai akhir: ${res.final_score}`)
@@ -676,10 +680,16 @@ export default function App() {
                       <div className="text-[10px] uppercase tracking-wider text-slate-400">
                         Penalti Auto
                       </div>
-                      <div className="tabular-nums mt-1 text-xs font-semibold text-rose-600">
-                        {activeSub.auto_penalty_score > 0
-                          ? `-${activeSub.auto_penalty_score}`
-                          : '0'}
+                      <div className="mt-1 flex items-center gap-1">
+                        <span className="text-xs font-semibold text-rose-600">-</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={penaltyDraft}
+                          onChange={(e) => setPenaltyDraft(e.target.value)}
+                          className="tabular-nums w-16 rounded border border-slate-200 px-1.5 py-0.5 text-xs font-semibold text-rose-600 focus:border-slate-500 focus:outline-none"
+                        />
                       </div>
                     </div>
                   </div>
