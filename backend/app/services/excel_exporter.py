@@ -129,6 +129,7 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
         "Poin",
         "Jumlah SS",
         "Nilai Maksimal",
+        "Nilai / SS",
         "A (1 Poin)",
         "B (0,75 Poin)",
         "C (0,5 Poin)",
@@ -149,18 +150,18 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
         is_plag_warn = "PLAGIARISME" in note_text.upper()
 
         # Baris Banner Judul Dinamis
-        ws2.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=13)
+        ws2.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=14)
         banner = ws2.cell(row=cur_row, column=1, value=banner_title)
         banner.font = font_banner
         banner.fill = fill_banner
         banner.alignment = align_c
         ws2.row_dimensions[cur_row].height = 26
-        for c in range(1, 14):
+        for c in range(1, 15):
             ws2.cell(row=cur_row, column=c).border = Border(
                 top=med_dark,
                 bottom=thin,
                 left=thin if c == 1 else None,
-                right=thin if c == 13 else None,
+                right=thin if c == 14 else None,
             )
         cur_row += 1
 
@@ -173,10 +174,10 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
         ws2.cell(row=cur_row, column=8, value=f"Kelas: {sub.class_name or '-'}")
         ws2.merge_cells(start_row=cur_row, start_column=10, end_row=cur_row, end_column=11)
         ws2.cell(row=cur_row, column=10, value=f"User ID: {sap_user}")
-        ws2.merge_cells(start_row=cur_row, start_column=12, end_row=cur_row, end_column=13)
+        ws2.merge_cells(start_row=cur_row, start_column=12, end_row=cur_row, end_column=14)
         ws2.cell(row=cur_row, column=12, value=f"Status: {sub.status or '-'}")
         ws2.row_dimensions[cur_row].height = 21
-        for c in range(1, 14):
+        for c in range(1, 15):
             cell = ws2.cell(row=cur_row, column=c)
             cell.font = font_id
             cell.fill = fill_id_bar
@@ -210,6 +211,8 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
             nilai_maks = float(tpl["nilai_maks"]) if tpl else float(crit.max_score or 0.0)
             is_feedback = bool(tpl.get("is_feedback")) if tpl else False
 
+            r = cur_row
+            per_ss_formula = f"=IF(E{r}>0,ROUND(F{r}/E{r},2),0)" if (not is_feedback and jumlah_ss > 0) else "-"
             row_vals = [
                 unit,
                 exercise,
@@ -217,6 +220,7 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
                 poin,
                 jumlah_ss,
                 nilai_maks,
+                per_ss_formula,
                 counts["A"],
                 counts["B"],
                 counts["C"],
@@ -232,29 +236,45 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
                 cell.fill = row_fill
                 cell.alignment = align_c
                 cell.border = border_cell
-                if col_idx == 6:
+                if col_idx in (6, 7) and isinstance(val, (int, float)) or (col_idx == 7 and str(val).startswith("=")):
                     cell.number_format = "0.00"
 
-            # Gunakan formula Excel otomatis bila item berbasis A-F dan tidak di-override manual;
-            # untuk Feedback atau skor hasil edit manual, tulis angka final_score langsung.
-            r = cur_row
+            # Gunakan formula Excel otomatis bila item berbasis A-F dan skornya cocok dengan hitungan A-F;
+            # untuk Feedback atau skor hasil edit manual tanpa mengubah A-F, tulis angka final_score langsung.
             final_item_score = (
                 float(sc.final_score)
                 if sc and sc.final_score is not None
                 else (float(sc.ai_score) if sc and sc.ai_score is not None else 0.0)
             )
-            ai_item_score = float(sc.ai_score) if sc and sc.ai_score is not None else final_item_score
             counts_sum = sum(counts.values())
-            is_overridden = abs(final_item_score - ai_item_score) > 1e-6
+            expected_from_counts = (
+                min(
+                    nilai_maks,
+                    (
+                        (
+                            counts["A"] * 1.0
+                            + counts["B"] * 0.75
+                            + counts["C"] * 0.5
+                            + counts["D"] * 0.5
+                            + counts["E"] * 0.25
+                        )
+                        / jumlah_ss
+                    )
+                    * nilai_maks,
+                )
+                if jumlah_ss > 0
+                else 0.0
+            )
+            counts_match = abs(round(expected_from_counts, 2) - round(final_item_score, 2)) <= 0.01
 
-            if not is_feedback and not is_overridden and jumlah_ss > 0 and counts_sum > 0:
+            if not is_feedback and jumlah_ss > 0 and counts_sum > 0 and counts_match:
                 score_val_or_formula = (
-                    f"=IF(E{r}>0,ROUND(((G{r}*1+H{r}*0.75+I{r}*0.5+J{r}*0.5+K{r}*0.25+L{r}*0)/E{r})*F{r},2),0)"
+                    f"=IF(E{r}>0,ROUND(((H{r}*1+I{r}*0.75+J{r}*0.5+K{r}*0.5+L{r}*0.25+M{r}*0)/E{r})*F{r},2),0)"
                 )
             else:
                 score_val_or_formula = round(final_item_score, 2)
 
-            score_cell = ws2.cell(row=r, column=13, value=score_val_or_formula)
+            score_cell = ws2.cell(row=r, column=14, value=score_val_or_formula)
             score_cell.font = font_bold
             score_cell.fill = row_fill
             score_cell.alignment = align_r
@@ -266,15 +286,15 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
 
         # Ringkasan 1: Total Skor Mentah
         raw_row = cur_row
-        ws2.merge_cells(start_row=raw_row, start_column=1, end_row=raw_row, end_column=12)
+        ws2.merge_cells(start_row=raw_row, start_column=1, end_row=raw_row, end_column=13)
         lbl = ws2.cell(row=raw_row, column=1, value="Total Skor Mentah")
         lbl.font = font_bold
         lbl.alignment = align_r
-        raw_val = ws2.cell(row=raw_row, column=13, value=f"=SUM(M{first_item_row}:M{last_item_row})")
+        raw_val = ws2.cell(row=raw_row, column=14, value=f"=SUM(N{first_item_row}:N{last_item_row})")
         raw_val.font = font_bold
         raw_val.alignment = align_r
         raw_val.number_format = "0.00"
-        for c in range(1, 14):
+        for c in range(1, 15):
             cell = ws2.cell(row=raw_row, column=c)
             cell.fill = fill_summary
             cell.border = border_cell
@@ -287,15 +307,15 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
         note_lbl = ws2.cell(row=pen_row, column=1, value=f"Catatan: {note_text}")
         note_lbl.font = font_warn if is_plag_warn else font_body
         note_lbl.alignment = align_l
-        ws2.merge_cells(start_row=pen_row, start_column=10, end_row=pen_row, end_column=12)
+        ws2.merge_cells(start_row=pen_row, start_column=10, end_row=pen_row, end_column=13)
         pen_lbl = ws2.cell(row=pen_row, column=10, value="Penalti")
         pen_lbl.font = font_bold
         pen_lbl.alignment = align_r
-        pen_cell = ws2.cell(row=pen_row, column=13, value=-round(penalty_val, 2) if penalty_val else 0.0)
+        pen_cell = ws2.cell(row=pen_row, column=14, value=-round(penalty_val, 2) if penalty_val else 0.0)
         pen_cell.font = font_bold
         pen_cell.alignment = align_r
         pen_cell.number_format = "0.00"
-        for c in range(1, 14):
+        for c in range(1, 15):
             cell = ws2.cell(row=pen_row, column=c)
             cell.fill = fill_warn if is_plag_warn else fill_summary
             cell.border = border_cell
@@ -304,24 +324,24 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
 
         # Ringkasan 3: Nilai Akhir
         fin_row = cur_row
-        ws2.merge_cells(start_row=fin_row, start_column=1, end_row=fin_row, end_column=12)
+        ws2.merge_cells(start_row=fin_row, start_column=1, end_row=fin_row, end_column=13)
         fin_lbl = ws2.cell(row=fin_row, column=1, value="Nilai Akhir")
         fin_lbl.font = font_final
         fin_lbl.alignment = align_r
-        fin_cell = ws2.cell(row=fin_row, column=13, value=f"=MAX(0,ROUND(M{raw_row}+M{pen_row},2))")
+        fin_cell = ws2.cell(row=fin_row, column=14, value=f"=MAX(0,ROUND(N{raw_row}+N{pen_row},2))")
         fin_cell.font = font_final
         fin_cell.alignment = align_r
         fin_cell.number_format = "0.00"
-        for c in range(1, 14):
+        for c in range(1, 15):
             cell = ws2.cell(row=fin_row, column=c)
             cell.fill = fill_final
             cell.border = Border(left=thin, right=thin, top=thin, bottom=med_dark)
         ws2.row_dimensions[fin_row].height = 22
 
         summary_refs.append((
-            f"'Rekap Detail'!M{raw_row}",
-            f"'Rekap Detail'!M{pen_row}",
-            f"'Rekap Detail'!M{fin_row}",
+            f"'Rekap Detail'!N{raw_row}",
+            f"'Rekap Detail'!N{pen_row}",
+            f"'Rekap Detail'!N{fin_row}",
             sap_user,
             note_text,
         ))
@@ -368,7 +388,7 @@ def _build_sap_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
     for col_idx, w in enumerate(widths_s1, start=1):
         ws1.column_dimensions[get_column_letter(col_idx)].width = w
 
-    widths_s2 = [7, 10, 7, 7, 11, 14, 11, 13, 12, 12, 13, 11, 16]
+    widths_s2 = [7, 10, 7, 7, 11, 14, 11, 11, 13, 12, 12, 13, 11, 16]
     for col_idx, w in enumerate(widths_s2, start=1):
         ws2.column_dimensions[get_column_letter(col_idx)].width = w
 

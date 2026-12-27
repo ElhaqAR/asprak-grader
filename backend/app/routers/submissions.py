@@ -18,6 +18,7 @@ from app.services.file_validator import validate_submission_filename
 from app.services.gemini_grader import grade_code_with_gemini, grade_with_gemini
 from app.services.pdf_processor import process_pdf
 from app.services.sap_calculator import (
+    WEIGHTS as SAP_WEIGHTS,
     check_sap_user_match,
     get_template,
     list_template_summaries,
@@ -377,6 +378,7 @@ class ScoreOverride(BaseModel):
     criterion_id: int
     final_score: float
     override_note: str | None = None
+    sap_counts: dict[str, int] | None = None
 
 
 class ReviewPayload(BaseModel):
@@ -399,10 +401,37 @@ def review_submission(submission_id: int, payload: ReviewPayload, db: Session = 
     )
     weight_map = {c.id: c.weight for c in assignment.criteria}
     score_map = {s.criterion_id: s for s in sub.scores}
+    is_sap = _is_sap_assignment(assignment)
+    sap_template_items = get_template(assignment.title.strip()) if is_sap else []
+    sorted_criteria = sorted(assignment.criteria, key=lambda x: x.order_index)
+    crit_idx_map = {c.id: idx for idx, c in enumerate(sorted_criteria)}
 
     for item in payload.scores:
         if item.criterion_id in score_map:
             row = score_map[item.criterion_id]
+            if is_sap and item.sap_counts is not None:
+                idx = crit_idx_map.get(item.criterion_id, -1)
+                tpl = sap_template_items[idx] if 0 <= idx < len(sap_template_items) else None
+                if tpl and not tpl.get("is_feedback") and int(tpl.get("jumlah_ss", 0)) > 0:
+                    jumlah_ss = int(tpl["jumlah_ss"])
+                    nilai_maks = float(tpl["nilai_maks"])
+                    cleaned = {k: max(0, int(item.sap_counts.get(k, 0) or 0)) for k in ("A", "B", "C", "D", "E", "F")}
+                    per_ss = nilai_maks / jumlah_ss
+                    calc_score = sum(per_ss * SAP_WEIGHTS[k] * cleaned[k] for k in SAP_WEIGHTS)
+                    row.final_score = round(min(calc_score, nilai_maks), 2)
+
+                    # Pertahankan catatan penjelasan AI asli di belakang pemisah " · "
+                    orig_reason = (row.ai_reason or "").strip()
+                    note_part = ""
+                    if " · " in orig_reason:
+                        note_part = orig_reason.split(" · ", 1)[1].strip()
+                    elif orig_reason and not orig_reason.startswith(("A:", "B:", "C:", "D:", "E:", "F:", "Kosong")):
+                        note_part = orig_reason
+                    parts = [f"{k}:{cleaned[k]}" for k in ("A", "B", "C", "D", "E", "F") if cleaned[k] > 0]
+                    row.ai_reason = " · ".join(filter(None, [", ".join(parts) or "Kosong", note_part]))
+                    row.override_note = item.override_note
+                    continue
+
             row.final_score = item.final_score
             row.override_note = item.override_note
 
