@@ -55,4 +55,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+
+  getSapTemplates: () => req('/sap/templates'),
+  getSapTemplate: (templateKey) =>
+    req(`/sap/templates/${encodeURIComponent(templateKey)}`),
 }

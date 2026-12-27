@@ -26,6 +26,45 @@ const STATUS_STYLE = {
   reviewed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 }
 
+const SAP_GRADES = [
+  { key: 'A', label: 'A (1)', weight: 1.0 },
+  { key: 'B', label: 'B (0,75)', weight: 0.75 },
+  { key: 'C', label: 'C (0,5)', weight: 0.5 },
+  { key: 'D', label: 'D (0,5)', weight: 0.5 },
+  { key: 'E', label: 'E (0,25)', weight: 0.25 },
+  { key: 'F', label: 'F (0)', weight: 0.0 },
+]
+
+function emptySapCounts() {
+  return { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 }
+}
+
+function parseSapReason(reason) {
+  const counts = emptySapCounts()
+  if (!reason) return { counts, note: '' }
+  const text = String(reason).trim()
+  const parts = text.split(' · ')
+  const head = parts[0] || ''
+  const isPrefix = /^(?:[A-F]\s*:\s*\d+(?:\s*,\s*[A-F]\s*:\s*\d+)*|Kosong)$/i.test(head.trim())
+  if (isPrefix) {
+    for (const m of head.matchAll(/([A-F])\s*:\s*(\d+)/gi)) {
+      counts[m[1].toUpperCase()] = Math.max(0, Number(m[2]) || 0)
+    }
+    return { counts, note: parts.slice(1).join(' · ').trim() }
+  }
+  for (const m of text.matchAll(/\b([A-F])\s*:\s*(\d+)\b/gi)) {
+    counts[m[1].toUpperCase()] = Math.max(0, Number(m[2]) || 0)
+  }
+  return { counts, note: text }
+}
+
+function calcSapItemScore(counts, jumlahSs, nilaiMaks) {
+  if (!jumlahSs || jumlahSs <= 0) return 0
+  const perSs = Number(nilaiMaks || 0) / Number(jumlahSs)
+  const total = SAP_GRADES.reduce((sum, g) => sum + perSs * g.weight * Number(counts?.[g.key] || 0), 0)
+  return Number(Math.min(total, Number(nilaiMaks || 0)).toFixed(2))
+}
+
 function parseAI(raw) {
   if (!raw) return null
   try {
@@ -53,6 +92,9 @@ export default function App() {
   const [isLateUpload, setIsLateUpload] = useState(false)
 
   const [scoreDrafts, setScoreDrafts] = useState({})
+  const [sapCountDrafts, setSapCountDrafts] = useState({})
+  const [sapTemplateKeys, setSapTemplateKeys] = useState([])
+  const [sapTemplateItems, setSapTemplateItems] = useState([])
   const [noteDraft, setNoteDraft] = useState('')
   const [penaltyDraft, setPenaltyDraft] = useState(0)
 
@@ -117,6 +159,10 @@ export default function App() {
 
   useEffect(() => {
     loadCourses()
+    api
+      .getSapTemplates()
+      .then((list) => setSapTemplateKeys((list || []).map((t) => t.key)))
+      .catch(() => setSapTemplateKeys([]))
   }, [])
 
   useEffect(() => {
@@ -146,6 +192,32 @@ export default function App() {
     [activeAssignment]
   )
 
+  const isSapAssignment = useMemo(() => {
+    const title = (activeAssignment?.title || '').trim()
+    return Boolean(title && sapTemplateKeys.includes(title))
+  }, [activeAssignment?.title, sapTemplateKeys])
+
+  useEffect(() => {
+    let active = true
+    const title = (activeAssignment?.title || '').trim()
+    if (!isSapAssignment || !title) {
+      setSapTemplateItems([])
+      return
+    }
+    api
+      .getSapTemplate(title)
+      .then((res) => {
+        if (!active) return
+        setSapTemplateItems(Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [])
+      })
+      .catch(() => {
+        if (active) setSapTemplateItems([])
+      })
+    return () => {
+      active = false
+    }
+  }, [isSapAssignment, activeAssignment?.title])
+
   useEffect(() => {
     setPageNum(1)
     setPageEnd(false)
@@ -153,15 +225,19 @@ export default function App() {
     setPenaltyDraft(activeSub?.auto_penalty_score ?? 0)
     if (!activeSub) {
       setScoreDrafts({})
+      setSapCountDrafts({})
       setNoteDraft('')
       setPenaltyDraft(0)
       return
     }
     const drafts = {}
+    const countDrafts = {}
     for (const sc of activeSub.scores || []) {
       drafts[sc.criterion_id] = sc.final_score ?? sc.ai_score ?? 0
+      countDrafts[sc.criterion_id] = parseSapReason(sc.ai_reason).counts
     }
     setScoreDrafts(drafts)
+    setSapCountDrafts(countDrafts)
     setNoteDraft(activeSub.assistant_note || '')
   }, [activeSub?.id, activeSub?.status, activeSub?.ai_raw_json])
 
@@ -199,7 +275,7 @@ export default function App() {
       return sum + val * Number(c.weight ?? 1)
     }, 0)
     return Math.max(0, Number((raw - Math.max(0, Number(penaltyDraft || 0))).toFixed(2)))
-  }, [activeSub, criteria, scoreDrafts])
+  }, [activeSub, criteria, scoreDrafts, penaltyDraft])
 
   const handleUpload = async (e) => {
     const files = Array.from(e.target.files || [])
@@ -238,10 +314,15 @@ export default function App() {
     setBusy('review')
     try {
       const payload = {
-        scores: criteria.map((c) => ({
-          criterion_id: c.id,
-          final_score: Number(scoreDrafts[c.id] ?? 0),
-        })),
+        scores: criteria.map((c, idx) => {
+          const tpl = isSapAssignment ? sapTemplateItems[idx] : null
+          const useCounts = Boolean(tpl && !tpl.is_feedback && Number(tpl.jumlah_ss || 0) > 0)
+          return {
+            criterion_id: c.id,
+            final_score: Number(scoreDrafts[c.id] ?? 0),
+            ...(useCounts ? { sap_counts: sapCountDrafts[c.id] || emptySapCounts() } : {}),
+          }
+        }),
         assistant_note: noteDraft || null,
         penalty_score: Math.max(0, Number(penaltyDraft || 0)),
       }
@@ -738,32 +819,113 @@ export default function App() {
                       </button>
                     </div>
 
-                    {criteria.map((c) => {
+                    {criteria.map((c, idx) => {
                       const sc = (activeSub.scores || []).find((x) => x.criterion_id === c.id)
+                      const tpl = isSapAssignment ? sapTemplateItems[idx] : null
+                      const jumlahSs = Number(tpl?.jumlah_ss || 0)
+                      const isSapSsItem = Boolean(tpl && !tpl.is_feedback && jumlahSs > 0)
+                      const nilaiMaks = Number(tpl?.nilai_maks ?? c.max_score ?? 0)
+                      const perSs = isSapSsItem ? nilaiMaks / jumlahSs : 0
+                      const counts = sapCountDrafts[c.id] || emptySapCounts()
+                      const filledSs = SAP_GRADES.reduce((sum, g) => sum + Number(counts[g.key] || 0), 0)
+                      const { note: parsedNote } = parseSapReason(sc?.ai_reason)
+
+                      const handleSapCountChange = (gradeKey, rawVal) => {
+                        const cleanVal = Math.max(0, Math.floor(Number(rawVal) || 0))
+                        const nextCounts = { ...counts, [gradeKey]: cleanVal }
+                        setSapCountDrafts((prev) => ({ ...prev, [c.id]: nextCounts }))
+                        const nextScore = calcSapItemScore(nextCounts, jumlahSs, nilaiMaks)
+                        setScoreDrafts((prev) => ({ ...prev, [c.id]: nextScore }))
+                      }
+
                       return (
                         <div key={c.id} className="rounded-lg border border-slate-200 p-3">
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="text-xs font-medium text-slate-900">{c.name}</div>
                               <div className="text-[10px] text-slate-400">
-                                Maks {c.max_score} · AI: {sc?.ai_score ?? '—'}
+                                {isSapSsItem ? (
+                                  <>
+                                    Target {jumlahSs} SS · Maks {nilaiMaks} ·{' '}
+                                    <span className="font-medium text-slate-600 tabular-nums">
+                                      {perSs.toFixed(2)} / SS
+                                    </span>{' '}
+                                    · AI: {sc?.ai_score ?? '—'}
+                                  </>
+                                ) : (
+                                  <>Maks {c.max_score} · AI: {sc?.ai_score ?? '—'}</>
+                                )}
                               </div>
                             </div>
-                            <input
-                              type="number"
-                              min="0"
-                              max={c.max_score}
-                              step="0.5"
-                              value={scoreDrafts[c.id] ?? ''}
-                              onChange={(e) =>
-                                setScoreDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
-                              }
-                              className="tabular-nums w-16 rounded border border-slate-300 px-2 py-1 text-right text-xs font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
-                            />
+                            {isSapSsItem ? (
+                              <span className="tabular-nums rounded bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-900">
+                                {Number(scoreDrafts[c.id] ?? 0).toFixed(2)}
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                max={c.max_score}
+                                step="0.5"
+                                value={scoreDrafts[c.id] ?? ''}
+                                onChange={(e) =>
+                                  setScoreDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                className="tabular-nums w-16 rounded border border-slate-300 px-2 py-1 text-right text-xs font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                              />
+                            )}
                           </div>
-                          {sc?.ai_reason && (
+
+                          {isSapSsItem && (
+                            <div className="mt-2.5 overflow-hidden rounded-md border border-slate-200">
+                              <div className="grid grid-cols-6 divide-x divide-slate-200 bg-slate-50 text-center">
+                                {SAP_GRADES.map((g) => (
+                                  <div key={g.key} className="px-1 py-1 text-[9px] font-semibold text-slate-600">
+                                    {g.label}
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-6 divide-x divide-slate-200 border-t border-slate-200 bg-white">
+                                {SAP_GRADES.map((g) => (
+                                  <input
+                                    key={g.key}
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={counts[g.key] ?? 0}
+                                    onChange={(e) => handleSapCountChange(g.key, e.target.value)}
+                                    title={`Jumlah SS kategori ${g.key}`}
+                                    className="tabular-nums w-full bg-transparent px-1 py-1 text-center text-[11px] font-medium text-slate-900 focus:bg-slate-50 focus:outline-none"
+                                  />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-6 divide-x divide-slate-200 border-t border-slate-200 bg-slate-50/60 text-center">
+                                {SAP_GRADES.map((g) => {
+                                  const subScore = Number(counts[g.key] || 0) * perSs * g.weight
+                                  return (
+                                    <div
+                                      key={g.key}
+                                      className={`tabular-nums px-1 py-1 text-[10px] ${
+                                        subScore > 0 ? 'font-semibold text-slate-800' : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {subScore.toFixed(2)}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {isSapSsItem && filledSs > jumlahSs && (
+                            <p className="mt-1.5 text-[10px] font-medium text-amber-700">
+                              Total SS terisi ({filledSs}) melebihi target ({jumlahSs}).
+                            </p>
+                          )}
+
+                          {(isSapSsItem ? parsedNote : sc?.ai_reason) && (
                             <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                              {sc.ai_reason}
+                              {isSapSsItem ? parsedNote : sc.ai_reason}
                             </p>
                           )}
                         </div>
