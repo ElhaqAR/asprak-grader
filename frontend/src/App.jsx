@@ -99,6 +99,8 @@ export default function App() {
   const [penaltyDraft, setPenaltyDraft] = useState(0)
 
   const [busy, setBusy] = useState('')
+  const [autoGradeProgress, setAutoGradeProgress] = useState(null)
+  const [skippedUploadNotice, setSkippedUploadNotice] = useState([])
   const [toast, setToast] = useState(null)
   const [showCourseModal, setShowCourseModal] = useState(false)
   const [showAssignmentModal, setShowAssignmentModal] = useState(false)
@@ -123,18 +125,24 @@ export default function App() {
     }
   }
 
-  const loadAssignments = async (courseId) => {
+  const loadAssignments = async (courseId, keepAssignmentId) => {
     if (!courseId) {
       setAssignments([])
       setSelectedAssignmentId(null)
-      return
+      return []
     }
     try {
       const data = await api.getAssignments(courseId)
       setAssignments(data)
-      setSelectedAssignmentId(data[0]?.id ?? null)
+      if (keepAssignmentId && data.some((a) => a.id === keepAssignmentId)) {
+        setSelectedAssignmentId(keepAssignmentId)
+      } else {
+        setSelectedAssignmentId(data[0]?.id ?? null)
+      }
+      return data
     } catch (e) {
       showToast(e.message, 'error')
+      return []
     }
   }
 
@@ -279,13 +287,77 @@ export default function App() {
 
   const handleUpload = async (e) => {
     const files = Array.from(e.target.files || [])
-    if (!files.length || !selectedAssignmentId) return
+    if (!files.length || !selectedCourseId) return
+
+    const hasZip = files.some((f) => f.name.toLowerCase().endsWith('.zip'))
+    const courseLooksSap =
+      isSapAssignment ||
+      !selectedAssignmentId ||
+      /sap|enterprise|\bse\b/i.test(`${activeCourse?.code || ''} ${activeCourse?.name || ''}`)
+    const useSapMultiZip = Boolean(courseLooksSap && (hasZip || !selectedAssignmentId))
+
     setBusy('upload')
+    setSkippedUploadNotice([])
     try {
+      if (useSapMultiZip) {
+        const res = await api.uploadSapZip(selectedCourseId, files, isLateUpload)
+        if (res.skipped?.length) {
+          setSkippedUploadNotice(res.skipped)
+        }
+        if (!res.items?.length) {
+          showToast(
+            res.skipped?.length
+              ? `Tidak ada file yang diproses (${res.skipped.length} file dilewati).`
+              : 'Tidak ada file PDF SAP yang ditemukan.',
+            'error'
+          )
+          return
+        }
+
+        const firstAsgId = res.items[0].assignment_id
+        const firstSubId = res.items[0].id
+        await loadAssignments(selectedCourseId, firstAsgId)
+        await loadSubmissions(firstAsgId, firstSubId)
+
+        const newModText = res.created_modules?.length
+          ? ` · ${res.created_modules.length} modul baru dibuat`
+          : ''
+        showToast(`${res.uploaded} PDF masuk${newModText}. Mulai penilaian AI otomatis...`)
+
+        let okCount = 0
+        let failCount = 0
+        for (let i = 0; i < res.items.length; i += 1) {
+          const item = res.items[i]
+          setAutoGradeProgress({
+            current: i + 1,
+            total: res.items.length,
+            label: `${item.template_key} — ${item.filename}`,
+          })
+          try {
+            await api.gradeSubmission(item.id)
+            okCount += 1
+          } catch {
+            failCount += 1
+          }
+        }
+        setAutoGradeProgress(null)
+        await loadSubmissions(firstAsgId, firstSubId)
+
+        const skipText = res.skipped?.length ? `, ${res.skipped.length} dilewati` : ''
+        const failText = failCount ? `, ${failCount} gagal (bisa klik Nilai Ulang AI)` : ''
+        showToast(
+          `Selesai menilai otomatis: ${okCount}/${res.items.length} file${failText}${skipText}.`,
+          failCount ? 'error' : 'ok'
+        )
+        return
+      }
+
+      if (!selectedAssignmentId) return
       const res = await api.uploadSubmissions(selectedAssignmentId, files, isLateUpload)
       showToast(`${res.uploaded} file berhasil diupload.`)
       await loadSubmissions(selectedAssignmentId, res.items?.[0]?.id)
     } catch (err) {
+      setAutoGradeProgress(null)
       showToast(err.message, 'error')
     } finally {
       setBusy('')
@@ -441,27 +513,15 @@ export default function App() {
 
           <div className="flex items-center gap-2.5">
             {activeCourse && (
-              <button
-                type="button"
-                onClick={() => setShowSapPanel(true)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                SAP Generator
-              </button>
-            )}
-
-            {activeAssignment && (
               <>
                 <button
-                  onClick={() => {
-                    setEditingAssignment(activeAssignment)
-                    setShowAssignmentModal(true)
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                  title="Edit modul & rubrik"
+                  type="button"
+                  onClick={() => setShowSapPanel(true)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  <Pencil className="h-3.5 w-3.5" /> Edit
+                  SAP Generator
                 </button>
+
                 <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
                   <input
                     type="checkbox"
@@ -484,6 +544,7 @@ export default function App() {
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy === 'upload'}
+                  title="Upload file PDF/CS atau ZIP per praktikan (otomatis buat modul & nilai untuk SAP)"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   {busy === 'upload' ? (
@@ -491,8 +552,36 @@ export default function App() {
                   ) : (
                     <Upload className="h-3.5 w-3.5" />
                   )}
-                  Upload File
+                  {autoGradeProgress
+                    ? `Menilai ${autoGradeProgress.current}/${autoGradeProgress.total}...`
+                    : 'Upload File'}
                 </button>
+              </>
+            )}
+
+            {activeAssignment && (
+              <>
+                <button
+                  onClick={() => {
+                    setEditingAssignment(activeAssignment)
+                    setShowAssignmentModal(true)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  title="Edit modul & rubrik"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit
+                </button>
+
+                {isSapAssignment && activeCourse && (
+                  <a
+                    href={api.exportSapAllStudentsUrl(activeCourse.id)}
+                    title="Unduh ZIP berisi 1 Excel (4 sheet: Modul 1–4) per praktikan"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export Semua (.zip)
+                  </a>
+                )}
 
                 <a
                   href={api.exportUrl(activeAssignment.id)}
@@ -505,6 +594,46 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {autoGradeProgress && (
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-2 text-xs text-white">
+            <div className="flex items-center gap-2 truncate">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span className="truncate">
+                Menilai otomatis ({autoGradeProgress.current}/{autoGradeProgress.total}):{' '}
+                <span className="font-medium">{autoGradeProgress.label}</span>
+              </span>
+            </div>
+            <span className="tabular-nums shrink-0 text-[11px] text-slate-300">
+              {Math.round((autoGradeProgress.current / autoGradeProgress.total) * 100)}%
+            </span>
+          </div>
+        )}
+
+        {skippedUploadNotice.length > 0 && (
+          <div className="flex items-start justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-xs text-amber-900">
+            <div className="space-y-0.5">
+              <div className="font-semibold">
+                {skippedUploadNotice.length} file dilewati saat upload ZIP:
+              </div>
+              <ul className="list-disc pl-4 text-[11px] text-amber-800">
+                {skippedUploadNotice.map((s, i) => (
+                  <li key={`${s.filename}-${i}`}>
+                    <span className="font-medium">{s.filename}</span> — {s.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSkippedUploadNotice([])}
+              className="rounded p-1 text-amber-700 hover:bg-amber-100"
+              title="Tutup pemberitahuan"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Workspace Split */}
         <div className="flex flex-1 overflow-hidden">
@@ -731,6 +860,17 @@ export default function App() {
             ) : (
               <>
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  {isSapAssignment && activeCourse && activeSub.nim && (
+                    <a
+                      href={api.exportSapStudentUrl(activeCourse.id, activeSub.nim)}
+                      title="Unduh Excel khusus praktikan ini (4 sheet: Modul 1–4, Jurnal & Take Home)"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export Excel Praktikan (Modul 1–4)
+                    </a>
+                  )}
+
                   {/* Checks Summary */}
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg border border-slate-200 p-2.5">

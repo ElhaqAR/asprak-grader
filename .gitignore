@@ -7,3 +7,4 @@ sample_submissions/
 frontend/node_modules/
 frontend/dist/
 !backend/app/data/sap_templates.json
+!backend/app/data/generator_nilai_se_template.xlsx
