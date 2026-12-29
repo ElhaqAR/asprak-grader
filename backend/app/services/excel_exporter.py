@@ -1,9 +1,11 @@
 import io
 import json
 import re
+import zipfile
+from pathlib import Path
 from typing import Iterable
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -458,3 +460,662 @@ def build_gradebook_xlsx(assignment, submissions: Iterable) -> io.BytesIO:
     if title in SAP_TEMPLATE_KEYS:
         return _build_sap_gradebook_xlsx(assignment, submissions)
     return _build_standard_gradebook_xlsx(assignment, submissions)
+
+
+def _safe_filename_part(text: str, fallback: str = "praktikan") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (text or "").strip()).strip("_")
+    return cleaned[:60] or fallback
+
+
+def _merge_vertical_runs(ws, col_idx: int, rows_meta: list[tuple[int, str, str, str]]):
+    """Merge vertikal sel berurutan yang identik (hierarkis: Unit -> Exercise -> Task)."""
+    if not rows_meta:
+        return
+
+    def key_for(item):
+        _, u, ex, tk = item
+        if col_idx == 2:
+            return (u,)
+        if col_idx == 3:
+            return (u, ex)
+        return (u, ex, tk)
+
+    start_idx = 0
+    while start_idx < len(rows_meta):
+        val_key = key_for(rows_meta[start_idx])
+        if not val_key[-1] or val_key[-1] == "-":
+            start_idx += 1
+            continue
+        end_idx = start_idx
+        while end_idx + 1 < len(rows_meta) and key_for(rows_meta[end_idx + 1]) == val_key:
+            end_idx += 1
+        if end_idx > start_idx:
+            ws.merge_cells(
+                start_row=rows_meta[start_idx][0],
+                start_column=col_idx,
+                end_row=rows_meta[end_idx][0],
+                end_column=col_idx,
+            )
+        start_idx = end_idx + 1
+
+
+def _write_generator_section(
+    ws,
+    start_row: int,
+    section_title: str,
+    template_key: str,
+    assignment_obj,
+    submission_obj,
+) -> int:
+    """Tulis 1 tabel JURNAL atau TAKE HOME persis gaya GENERATOR NILAI SE (kolom B..T, 2 kolom per A-F)."""
+    template_items = get_template(template_key)
+
+    thin = Side(border_style="thin", color="64748B")
+    med_dark = Side(border_style="medium", color="0F172A")
+    border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    fill_banner = PatternFill("solid", fgColor="BFBFBF")
+    fill_hdr = PatternFill("solid", fgColor="D9F2D0")
+    fill_total = PatternFill("solid", fgColor="E2E8F0")
+    fill_final = PatternFill("solid", fgColor="DBEAFE")
+    fill_warn = PatternFill("solid", fgColor="FEE2E2")
+    fill_white = PatternFill("solid", fgColor="FFFFFF")
+    fill_subval = PatternFill("solid", fgColor="F8FAFC")
+
+    font_banner = Font(name="Calibri", size=13, bold=True, color="0F172A")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    font_body = Font(name="Calibri", size=10, color="0F172A")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    font_warn = Font(name="Calibri", size=10, bold=True, color="991B1B")
+    font_final = Font(name="Calibri", size=11, bold=True, color="0F172A")
+
+    align_c = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    align_l = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    align_r = Alignment(horizontal="right", vertical="center")
+
+    cur_row = start_row
+
+    # 1. Banner judul (B..T)
+    ws.merge_cells(start_row=cur_row, start_column=2, end_row=cur_row, end_column=20)
+    bcell = ws.cell(row=cur_row, column=2, value=section_title)
+    bcell.font = font_banner
+    bcell.fill = fill_banner
+    bcell.alignment = align_c
+    ws.row_dimensions[cur_row].height = 26
+    for c in range(2, 21):
+        ws.cell(row=cur_row, column=c).border = Border(
+            top=med_dark,
+            bottom=thin,
+            left=thin if c == 2 else None,
+            right=thin if c == 20 else None,
+        )
+    cur_row += 1
+
+    # 2. Header kolom (B..T, persis GENERATOR NILAI SE)
+    ws.row_dimensions[cur_row].height = 24
+    fixed_headers = [
+        (2, "Unit"),
+        (3, "Exercise"),
+        (4, "Task"),
+        (5, "Poin"),
+        (6, "Jumlah SS"),
+        (7, "Nilai Maksimal"),
+    ]
+    for c_idx, label in fixed_headers:
+        cell = ws.cell(row=cur_row, column=c_idx, value=label)
+        cell.font = font_hdr
+        cell.fill = fill_hdr
+        cell.alignment = align_c
+        cell.border = border_cell
+
+    grade_headers = [
+        (8, 9, "A (1 Poin)"),
+        (10, 11, "B (0,75 Poin)"),
+        (12, 13, "C (0,5 Poin)"),
+        (14, 15, "D (0,5 Poin)"),
+        (16, 17, "E (0,25 Poin)"),
+        (18, 19, "F (0 Poin)"),
+    ]
+    for c_start, c_end, label in grade_headers:
+        ws.merge_cells(start_row=cur_row, start_column=c_start, end_row=cur_row, end_column=c_end)
+        for c_idx in (c_start, c_end):
+            cell = ws.cell(row=cur_row, column=c_idx)
+            if c_idx == c_start:
+                cell.value = label
+            cell.font = font_hdr
+            cell.fill = fill_hdr
+            cell.alignment = align_c
+            cell.border = border_cell
+
+    t_hdr = ws.cell(row=cur_row, column=20, value="Nilai Mahasiswa")
+    t_hdr.font = font_hdr
+    t_hdr.fill = fill_hdr
+    t_hdr.alignment = align_c
+    t_hdr.border = border_cell
+    cur_row += 1
+
+    # Siapkan map skor submission jika sudah ada
+    score_by_idx: dict[int, object] = {}
+    if assignment_obj is not None and submission_obj is not None:
+        sorted_crit = sorted(assignment_obj.criteria or [], key=lambda x: x.order_index)
+        sc_map = {s.criterion_id: s for s in (submission_obj.scores or [])}
+        for idx, crit in enumerate(sorted_crit):
+            if crit.id in sc_map:
+                score_by_idx[idx] = sc_map[crit.id]
+
+    first_item_row = cur_row
+    merge_meta: list[tuple[int, str, str, str]] = []
+
+    for idx, tpl in enumerate(template_items):
+        r = cur_row
+        ws.row_dimensions[r].height = 20
+        is_feedback = bool(tpl.get("is_feedback"))
+        jumlah_ss = int(tpl.get("jumlah_ss") or 0)
+        nilai_maks = float(tpl.get("nilai_maks") or 0.0)
+        sc = score_by_idx.get(idx)
+
+        if is_feedback:
+            # Baris FEEDBACK (persis template: C:F merged 'FEEDBACK', G=nilai_maks, H:S kosong merged, T=nilai)
+            fb_score = 0.0
+            if sc is not None:
+                fb_score = float(sc.final_score if sc.final_score is not None else (sc.ai_score or 0.0))
+
+            ws.cell(row=r, column=2, value="").fill = fill_white
+            ws.cell(row=r, column=2).border = border_cell
+
+            ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=6)
+            for c_idx in range(3, 7):
+                cell = ws.cell(row=r, column=c_idx)
+                if c_idx == 3:
+                    cell.value = "FEEDBACK"
+                cell.font = font_bold
+                cell.fill = fill_white
+                cell.alignment = align_c
+                cell.border = border_cell
+
+            g_cell = ws.cell(row=r, column=7, value=nilai_maks)
+            g_cell.font = font_body
+            g_cell.fill = fill_white
+            g_cell.alignment = align_c
+            g_cell.number_format = "0.00"
+            g_cell.border = border_cell
+
+            ws.merge_cells(start_row=r, start_column=8, end_row=r, end_column=19)
+            for c_idx in range(8, 20):
+                cell = ws.cell(row=r, column=c_idx)
+                cell.fill = fill_subval
+                cell.border = border_cell
+
+            t_cell = ws.cell(row=r, column=20, value=round(fb_score, 2))
+            t_cell.font = font_bold
+            t_cell.fill = fill_white
+            t_cell.alignment = align_r
+            t_cell.number_format = "0.00"
+            t_cell.border = border_cell
+
+            cur_row += 1
+            continue
+
+        # Baris item SS normal
+        unit_str = str(tpl.get("unit") or "-")
+        ex_str = str(tpl.get("exercise") or "-")
+        task_str = str(tpl.get("task") or "-")
+        poin_str = str(tpl.get("poin") or "-")
+        merge_meta.append((r, unit_str, ex_str, task_str))
+
+        reason = getattr(sc, "ai_reason", None) if sc is not None else None
+        counts = _parse_grade_counts(reason)
+
+        base_vals = [
+            (2, unit_str),
+            (3, ex_str),
+            (4, task_str),
+            (5, poin_str),
+            (6, jumlah_ss),
+            (7, nilai_maks),
+        ]
+        for c_idx, val in base_vals:
+            cell = ws.cell(row=r, column=c_idx, value=val)
+            cell.font = font_body
+            cell.fill = fill_white
+            cell.alignment = align_c
+            cell.border = border_cell
+            if c_idx == 7:
+                cell.number_format = "0.00"
+
+        # 2 kolom per huruf: (count_col, formula_col)
+        grade_cols = [
+            ("A", 8, 9, "1"),
+            ("B", 10, 11, "0.75"),
+            ("C", 12, 13, "0.5"),
+            ("D", 14, 15, "0.5"),
+            ("E", 16, 17, "0.25"),
+            ("F", 18, 19, "0"),
+        ]
+        for letter, cnt_col, val_col, weight_str in grade_cols:
+            cnt_letter = get_column_letter(cnt_col)
+            c_cnt = ws.cell(row=r, column=cnt_col, value=counts[letter] if submission_obj is not None else 0)
+            c_cnt.font = font_body
+            c_cnt.fill = fill_white
+            c_cnt.alignment = align_c
+            c_cnt.border = border_cell
+
+            c_val = ws.cell(
+                row=r,
+                column=val_col,
+                value=f"=IF(F{r}>0,(G{r}/F{r})*{weight_str}*{cnt_letter}{r},0)",
+            )
+            c_val.font = font_body
+            c_val.fill = fill_subval
+            c_val.alignment = align_r
+            c_val.number_format = "0.00"
+            c_val.border = border_cell
+
+        # Kolom T: Nilai Mahasiswa
+        if submission_obj is not None and sc is not None:
+            final_item_score = float(sc.final_score if sc.final_score is not None else (sc.ai_score or 0.0))
+            counts_sum = sum(counts.values())
+            expected_from_counts = (
+                min(
+                    nilai_maks,
+                    (
+                        (
+                            counts["A"] * 1.0
+                            + counts["B"] * 0.75
+                            + counts["C"] * 0.5
+                            + counts["D"] * 0.5
+                            + counts["E"] * 0.25
+                        )
+                        / jumlah_ss
+                    )
+                    * nilai_maks,
+                )
+                if jumlah_ss > 0
+                else 0.0
+            )
+            counts_match = abs(round(expected_from_counts, 2) - round(final_item_score, 2)) <= 0.01
+            if jumlah_ss > 0 and (counts_sum > 0 or final_item_score == 0.0) and counts_match:
+                t_val = f"=MIN(SUM(I{r},K{r},M{r},O{r},Q{r},S{r}),G{r})"
+            else:
+                t_val = round(final_item_score, 2)
+        else:
+            t_val = f"=MIN(SUM(I{r},K{r},M{r},O{r},Q{r},S{r}),G{r})"
+
+        t_cell = ws.cell(row=r, column=20, value=t_val)
+        t_cell.font = font_bold
+        t_cell.fill = fill_white
+        t_cell.alignment = align_r
+        t_cell.number_format = "0.00"
+        t_cell.border = border_cell
+
+        cur_row += 1
+
+    last_item_row = max(first_item_row, cur_row - 1)
+
+    # Merge vertikal kolom Unit, Exercise, Task persis GENERATOR NILAI SE
+    _merge_vertical_runs(ws, 2, merge_meta)
+    _merge_vertical_runs(ws, 3, merge_meta)
+    _merge_vertical_runs(ws, 4, merge_meta)
+
+    # 3. Baris TOTAL NILAI ... (persis GENERATOR NILAI SE)
+    tot_row = cur_row
+    ws.row_dimensions[tot_row].height = 22
+    ws.merge_cells(start_row=tot_row, start_column=2, end_row=tot_row, end_column=6)
+    ws.cell(row=tot_row, column=2, value=f"TOTAL NILAI {section_title}")
+    ws.cell(row=tot_row, column=7, value=f"=SUM(G{first_item_row}:G{last_item_row})")
+    ws.merge_cells(start_row=tot_row, start_column=8, end_row=tot_row, end_column=19)
+    ws.cell(row=tot_row, column=8, value="TOTAL NILAI MAHASISWA")
+    ws.cell(row=tot_row, column=20, value=f"=ROUND(SUM(T{first_item_row}:T{last_item_row}),2)")
+    for c in range(2, 21):
+        cell = ws.cell(row=tot_row, column=c)
+        cell.font = font_bold
+        cell.fill = fill_total
+        cell.border = border_cell
+        cell.alignment = align_r if c in (7, 20) else align_c
+        if c in (7, 20):
+            cell.number_format = "0.00"
+    cur_row += 1
+
+    # 4. Baris PENALTI + Catatan / Status
+    pen_row = cur_row
+    ws.row_dimensions[pen_row].height = 20
+    if submission_obj is None:
+        note_text = "Status: Belum ada submission"
+        penalty_val = 0.0
+    else:
+        raw_note = (getattr(submission_obj, "auto_penalty_note", None) or "").strip()
+        status_str = getattr(submission_obj, "status", None) or "-"
+        note_text = f"Status: {status_str}" + (f" · {raw_note}" if raw_note else "")
+        penalty_val = float(getattr(submission_obj, "auto_penalty_score", 0.0) or 0.0)
+    is_plag = "PLAGIARISME" in note_text.upper()
+
+    ws.merge_cells(start_row=pen_row, start_column=2, end_row=pen_row, end_column=13)
+    ws.cell(row=pen_row, column=2, value=note_text)
+    ws.merge_cells(start_row=pen_row, start_column=14, end_row=pen_row, end_column=19)
+    ws.cell(row=pen_row, column=14, value="PENALTI")
+    ws.cell(row=pen_row, column=20, value=-round(penalty_val, 2) if penalty_val else 0.0)
+    for c in range(2, 21):
+        cell = ws.cell(row=pen_row, column=c)
+        cell.fill = fill_warn if is_plag else fill_total
+        cell.border = border_cell
+        if c == 2:
+            cell.font = font_warn if is_plag else font_body
+            cell.alignment = align_l
+        elif c == 20:
+            cell.font = font_bold
+            cell.alignment = align_r
+            cell.number_format = "0.00"
+        else:
+            cell.font = font_bold
+            cell.alignment = align_r
+    cur_row += 1
+
+    # 5. Baris NILAI AKHIR
+    fin_row = cur_row
+    ws.row_dimensions[fin_row].height = 23
+    ws.merge_cells(start_row=fin_row, start_column=2, end_row=fin_row, end_column=19)
+    ws.cell(row=fin_row, column=2, value=f"NILAI AKHIR {section_title}")
+    ws.cell(row=fin_row, column=20, value=f"=MAX(0,ROUND(T{tot_row}+T{pen_row},2))")
+    for c in range(2, 21):
+        cell = ws.cell(row=fin_row, column=c)
+        cell.font = font_final
+        cell.fill = fill_final
+        cell.alignment = align_r
+        cell.border = Border(left=thin, right=thin, top=thin, bottom=med_dark)
+        if c == 20:
+            cell.number_format = "0.00"
+    cur_row += 1
+
+    return cur_row
+
+
+GENERATOR_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "data" / "generator_nilai_se_template.xlsx"
+
+# Pemetaan persis baris item pada file GENERATOR NILAI SE - 2026.xlsx:
+# (sheet_name, template_key, start_row, end_row, total_row, note_row)
+_GENERATOR_SECTIONS = [
+    ("MODUL 1", "MODUL 1 - JURNAL", 4, 15, 16, 19),
+    ("MODUL 1", "MODUL 1 - TAKE HOME", 24, 37, 38, 41),
+    ("MODUL 2", "MODUL 2 - JURNAL", 4, 10, 11, 14),
+    ("MODUL 2", "MODUL 2 - TAKE HOME", 18, 30, 31, 34),
+    ("MODUL 3", "MODUL 3 - JURNAL", 4, 13, 14, 17),
+    ("MODUL 3", "MODUL 3 - TAKE HOME", 20, 24, 25, 28),
+    ("MODUL 4", "MODUL 4 - JURNAL", 4, 16, 17, 20),
+    ("MODUL 4", "MODUL 4 - TAKE HOME", 25, 30, 31, 34),
+]
+
+_GRADE_COL_SPEC = [
+    ("A", 8, 9, "1"),
+    ("B", 10, 11, "0.75"),
+    ("C", 12, 13, "0.5"),
+    ("D", 14, 15, "0.5"),
+    ("E", 16, 17, "0.25"),
+    ("F", 18, 19, "0"),
+]
+
+
+def _build_sap_student_from_official_template(
+    student_info: dict,
+    assignments_by_key: dict,
+    submissions_by_key: dict,
+) -> io.BytesIO:
+    """Isi langsung file template resmi GENERATOR NILAI SE agar 100% identik warna, font, merge, dan layoutnya."""
+    wb = load_workbook(GENERATOR_TEMPLATE_PATH)
+
+    # Sisakan hanya 4 sheet: MODUL 1..MODUL 4
+    for extra in list(wb.sheetnames):
+        if extra not in ("MODUL 1", "MODUL 2", "MODUL 3", "MODUL 4"):
+            del wb[extra]
+
+    nim = student_info.get("nim") or "-"
+    nama = student_info.get("nama") or "-"
+    kelas = student_info.get("kelas") or "-"
+    sap_user = student_info.get("sap_user") or "-"
+
+    font_id = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    font_note = Font(name="Calibri", size=9.5, italic=True, color="334155")
+    font_warn = Font(name="Calibri", size=9.5, bold=True, color="991B1B")
+    align_l = Alignment(horizontal="left", vertical="center")
+    align_r = Alignment(horizontal="right", vertical="center")
+
+    # Tulis identitas mahasiswa di baris 1 tiap sheet (baris 1 memang kosong di template asli)
+    for sheet_name in ("MODUL 1", "MODUL 2", "MODUL 3", "MODUL 4"):
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        ws.row_dimensions[1].height = 20
+        ws["B1"] = f"NIM: {nim}   |   Nama: {nama}   |   Kelas: {kelas}   |   User ID SAP: {sap_user}"
+        ws["B1"].font = font_id
+        ws["B1"].alignment = align_l
+
+    for sheet_name, template_key, start_row, end_row, total_row, note_row in _GENERATOR_SECTIONS:
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        template_items = get_template(template_key)
+        asg = assignments_by_key.get(template_key)
+        sub = submissions_by_key.get(template_key)
+
+        score_by_idx: dict[int, object] = {}
+        if asg is not None and sub is not None:
+            sorted_crit = sorted(asg.criteria or [], key=lambda x: x.order_index)
+            sc_map = {s.criterion_id: s for s in (sub.scores or [])}
+            for idx, crit in enumerate(sorted_crit):
+                if crit.id in sc_map:
+                    score_by_idx[idx] = sc_map[crit.id]
+
+        for idx, tpl in enumerate(template_items):
+            r = start_row + idx
+            if r > end_row:
+                break
+            sc = score_by_idx.get(idx)
+            is_feedback = bool(tpl.get("is_feedback"))
+
+            if is_feedback:
+                if sub is not None and sc is not None:
+                    fb_val = float(sc.final_score if sc.final_score is not None else (sc.ai_score or 0.0))
+                    ws.cell(row=r, column=20, value=round(fb_val, 2))
+                else:
+                    ws.cell(row=r, column=20, value=None)
+                continue
+
+            reason = getattr(sc, "ai_reason", None) if sc is not None else None
+            counts = _parse_grade_counts(reason)
+
+            # Tulis jumlah SS di kolom H, J, L, N, P, R & pastikan rumus I, K, M, O, Q, S menunjuk baris r (bebas bug template)
+            for letter, cnt_col, val_col, weight_str in _GRADE_COL_SPEC:
+                cnt_letter = get_column_letter(cnt_col)
+                if sub is not None:
+                    c_val = counts[letter]
+                    ws.cell(row=r, column=cnt_col, value=c_val if c_val > 0 else None)
+                else:
+                    ws.cell(row=r, column=cnt_col, value=None)
+                ws.cell(row=r, column=val_col, value=f"=(G{r}/F{r})*{weight_str}*{cnt_letter}{r}")
+
+            # Pastikan rumus kolom T konsisten & tidak melebihi nilai maksimal
+            if sub is not None and sc is not None:
+                jumlah_ss = int(tpl.get("jumlah_ss") or 0)
+                nilai_maks = float(tpl.get("nilai_maks") or 0.0)
+                final_item_score = float(sc.final_score if sc.final_score is not None else (sc.ai_score or 0.0))
+                counts_sum = sum(counts.values())
+                expected_from_counts = (
+                    min(
+                        nilai_maks,
+                        (
+                            (
+                                counts["A"] * 1.0
+                                + counts["B"] * 0.75
+                                + counts["C"] * 0.5
+                                + counts["D"] * 0.5
+                                + counts["E"] * 0.25
+                            )
+                            / jumlah_ss
+                        )
+                        * nilai_maks,
+                    )
+                    if jumlah_ss > 0
+                    else 0.0
+                )
+                counts_match = abs(round(expected_from_counts, 2) - round(final_item_score, 2)) <= 0.01
+                if jumlah_ss > 0 and (counts_sum > 0 or final_item_score == 0.0) and counts_match:
+                    ws.cell(row=r, column=20, value=f"=MIN(SUM(I{r},K{r},M{r},O{r},Q{r},S{r}),G{r})")
+                else:
+                    ws.cell(row=r, column=20, value=round(final_item_score, 2))
+            else:
+                ws.cell(row=r, column=20, value=f"=MIN(SUM(I{r},K{r},M{r},O{r},Q{r},S{r}),G{r})")
+
+        # Tambahkan catatan penalti / nilai akhir secara rapi di baris kosong tepat di bawah blok TOTAL (tanpa geser baris)
+        if sub is not None:
+            penalty_val = float(getattr(sub, "auto_penalty_score", 0.0) or 0.0)
+            raw_note = (getattr(sub, "auto_penalty_note", None) or "").strip()
+            if penalty_val > 0 or raw_note:
+                is_plag = "PLAGIARISME" in raw_note.upper()
+                note_cell = ws.cell(
+                    row=note_row,
+                    column=2,
+                    value=f"Penalti: -{penalty_val:g}  |  Catatan: {raw_note or '-'}",
+                )
+                note_cell.font = font_warn if is_plag else font_note
+                note_cell.alignment = align_l
+                fin_cell = ws.cell(
+                    row=note_row,
+                    column=20,
+                    value=f"=MAX(0,ROUND(T{total_row}-{round(penalty_val, 2)},2))",
+                )
+                fin_cell.font = font_id
+                fin_cell.alignment = align_r
+                fin_cell.number_format = "0.00"
+                lbl_cell = ws.cell(row=note_row, column=18, value="Nilai Akhir:")
+                lbl_cell.font = font_id
+                lbl_cell.alignment = align_r
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def build_sap_student_workbook_xlsx(
+    student_info: dict,
+    assignments_by_key: dict,
+    submissions_by_key: dict,
+) -> io.BytesIO:
+    """Bangun 1 file Excel per praktikan berisi 4 sheet (MODUL 1..4), masing-masing berisi tabel JURNAL + TAKE HOME."""
+    if GENERATOR_TEMPLATE_PATH.exists():
+        return _build_sap_student_from_official_template(
+            student_info=student_info,
+            assignments_by_key=assignments_by_key,
+            submissions_by_key=submissions_by_key,
+        )
+    wb = Workbook()
+    # Hapus default sheet kosong setelah sheet pertama dibuat
+    default_ws = wb.active
+
+    thin = Side(border_style="thin", color="CBD5E1")
+    border_id = Border(left=thin, right=thin, top=thin, bottom=thin)
+    fill_id = PatternFill("solid", fgColor="F1F5F9")
+    font_id = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    align_l = Alignment(horizontal="left", vertical="center")
+    align_c = Alignment(horizontal="center", vertical="center")
+
+    nim = student_info.get("nim") or "-"
+    nama = student_info.get("nama") or "-"
+    kelas = student_info.get("kelas") or "-"
+    sap_user = student_info.get("sap_user") or "-"
+
+    col_widths = {
+        1: 3,   # A spacer
+        2: 7,   # Unit
+        3: 10,  # Exercise
+        4: 7,   # Task
+        5: 7,   # Poin
+        6: 11,  # Jumlah SS
+        7: 14,  # Nilai Maksimal
+        8: 6, 9: 8,    # A
+        10: 6, 11: 8,  # B
+        12: 6, 13: 8,  # C
+        14: 6, 15: 8,  # D
+        16: 6, 17: 8,  # E
+        18: 6, 19: 8,  # F
+        20: 16, # Nilai Mahasiswa
+    }
+
+    for modul_num in (1, 2, 3, 4):
+        ws = wb.create_sheet(title=f"MODUL {modul_num}")
+        ws.views.sheetView[0].showGridLines = True
+
+        # Baris 2: Identitas Praktikan (B2..T2)
+        ws.row_dimensions[1].height = 8
+        ws.row_dimensions[2].height = 22
+        ws.merge_cells("B2:E2")
+        ws["B2"] = f"NIM: {nim}"
+        ws.merge_cells("F2:L2")
+        ws["F2"] = f"Nama: {nama}"
+        ws.merge_cells("M2:O2")
+        ws["M2"] = f"Kelas: {kelas}"
+        ws.merge_cells("P2:T2")
+        ws["P2"] = f"User ID SAP: {sap_user}"
+        for c in range(2, 21):
+            cell = ws.cell(row=2, column=c)
+            cell.font = font_id
+            cell.fill = fill_id
+            cell.border = border_id
+            cell.alignment = align_l if c in (2, 6) else align_c
+
+        jurnal_key = f"MODUL {modul_num} - JURNAL"
+        th_key = f"MODUL {modul_num} - TAKE HOME"
+
+        next_row = _write_generator_section(
+            ws=ws,
+            start_row=4,
+            section_title=f"JURNAL MODUL {modul_num}",
+            template_key=jurnal_key,
+            assignment_obj=assignments_by_key.get(jurnal_key),
+            submission_obj=submissions_by_key.get(jurnal_key),
+        )
+
+        # Jarak 2 baris kosong antara tabel JURNAL dan TAKE HOME
+        _write_generator_section(
+            ws=ws,
+            start_row=next_row + 2,
+            section_title=f"TAKE HOME MODUL {modul_num}",
+            template_key=th_key,
+            assignment_obj=assignments_by_key.get(th_key),
+            submission_obj=submissions_by_key.get(th_key),
+        )
+
+        for col_idx, width in col_widths.items():
+            ws.column_dimensions[get_column_letter(col_idx)].width = width
+
+    wb.remove(default_ws)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def build_sap_all_students_zip(
+    students_records: list[dict],
+    assignments_by_key: dict,
+) -> io.BytesIO:
+    """Bundel semua file Excel per praktikan (4 sheet MODUL 1..4) ke dalam 1 file .zip."""
+    zip_buf = io.BytesIO()
+    used_names: set[str] = set()
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rec in students_records:
+            info = rec["student_info"]
+            subs_by_key = rec["submissions_by_key"]
+            xlsx_buf = build_sap_student_workbook_xlsx(info, assignments_by_key, subs_by_key)
+            nim_part = _safe_filename_part(info.get("nim") or "", "tanpa_nim")
+            name_part = _safe_filename_part(info.get("nama") or "", "praktikan")
+            fname = f"rekap_SAP_{nim_part}_{name_part}.xlsx"
+            if fname in used_names:
+                suffix = 2
+                while f"rekap_SAP_{nim_part}_{name_part}_{suffix}.xlsx" in used_names:
+                    suffix += 1
+                fname = f"rekap_SAP_{nim_part}_{name_part}_{suffix}.xlsx"
+            used_names.add(fname)
+            zf.writestr(fname, xlsx_buf.getvalue())
+    zip_buf.seek(0)
+    return zip_buf

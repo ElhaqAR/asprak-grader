@@ -1,4 +1,6 @@
+import io
 import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -11,9 +13,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import PAGE_CACHE_DIR, UPLOADS_DIR
 from app.database import get_db
-from app.models import Assignment, StudentRoster, Submission, SubmissionScore
+from app.models import Assignment, Course, RubricCriterion, StudentRoster, Submission, SubmissionScore
 from app.services.code_runner import extract_and_run_csharp
-from app.services.excel_exporter import build_gradebook_xlsx
+from app.services.excel_exporter import (
+    build_gradebook_xlsx,
+    build_sap_all_students_zip,
+    build_sap_student_workbook_xlsx,
+)
 from app.services.file_validator import validate_submission_filename
 from app.services.gemini_grader import grade_code_with_gemini, grade_with_gemini
 from app.services.pdf_processor import process_pdf
@@ -511,3 +517,365 @@ def get_submission_code(submission_id: int):
     data = json.loads(cache_file.read_text(encoding="utf-8"))
     data["has_code"] = True
     return data
+
+
+def _collect_course_sap_data(course_id: int, db: Session):
+    """Kumpulkan semua assignment SAP (MODUL 1..4 JURNAL & TAKE HOME), submission, dan roster untuk 1 course."""
+    sap_assignments = (
+        db.query(Assignment)
+        .options(selectinload(Assignment.criteria))
+        .filter(Assignment.course_id == course_id)
+        .all()
+    )
+    assignments_by_key = {
+        (a.title or "").strip(): a
+        for a in sap_assignments
+        if (a.title or "").strip() in SAP_TEMPLATE_KEYS
+    }
+    if not assignments_by_key:
+        raise HTTPException(status_code=404, detail="Belum ada modul SAP pada mata kuliah ini.")
+
+    assignment_ids = [a.id for a in assignments_by_key.values()]
+    id_to_key = {a.id: key for key, a in assignments_by_key.items()}
+
+    all_subs = (
+        db.query(Submission)
+        .options(selectinload(Submission.scores))
+        .filter(Submission.assignment_id.in_(assignment_ids))
+        .order_by(Submission.id.asc())
+        .all()
+    )
+
+    roster_rows = (
+        db.query(StudentRoster)
+        .filter(StudentRoster.course_id == course_id)
+        .all()
+    )
+    roster_by_nim = {(r.nim or "").strip(): r for r in roster_rows if (r.nim or "").strip()}
+    return assignments_by_key, id_to_key, all_subs, roster_by_nim
+
+
+def _resolve_sap_user_for_student(roster_row, subs_by_key: dict) -> str:
+    if roster_row is not None:
+        ext = (
+            getattr(roster_row, "external_id", None)
+            or getattr(roster_row, "sap_user_id", None)
+            or getattr(roster_row, "external_user_id", None)
+        )
+        if ext:
+            return str(ext).strip()
+    for sub in subs_by_key.values():
+        raw = getattr(sub, "ai_raw_json", None)
+        if not raw:
+            continue
+        try:
+            ids = json.loads(raw).get("detected_identities") or []
+            if ids:
+                return str(ids[0]).strip()
+        except Exception:
+            continue
+    return "-"
+
+
+@router.get("/courses/{course_id}/sap/export-student/{nim}")
+def export_sap_student_workbook(course_id: int, nim: str, db: Session = Depends(get_db)):
+    clean_nim = (nim or "").strip()
+    if not clean_nim:
+        raise HTTPException(status_code=400, detail="NIM praktikan tidak valid.")
+
+    assignments_by_key, id_to_key, all_subs, roster_by_nim = _collect_course_sap_data(course_id, db)
+
+    subs_by_key: dict[str, Submission] = {}
+    fallback_name = ""
+    fallback_class = ""
+    for sub in all_subs:
+        if (sub.nim or "").strip() == clean_nim:
+            key = id_to_key.get(sub.assignment_id)
+            if key:
+                subs_by_key[key] = sub  # id.asc -> selalu ambil submission terbaru per modul
+            if sub.student_name:
+                fallback_name = sub.student_name
+            if sub.class_name:
+                fallback_class = sub.class_name
+
+    roster_row = roster_by_nim.get(clean_nim)
+    if not subs_by_key and roster_row is None:
+        raise HTTPException(status_code=404, detail=f"Tidak ditemukan data SAP untuk NIM '{clean_nim}'.")
+
+    student_name = (
+        (getattr(roster_row, "full_name", None) or getattr(roster_row, "name", None) or "")
+        if roster_row
+        else ""
+    ) or fallback_name or "-"
+    class_name = (getattr(roster_row, "class_name", None) if roster_row else "") or fallback_class or "-"
+    sap_user = _resolve_sap_user_for_student(roster_row, subs_by_key)
+
+    xlsx_stream = build_sap_student_workbook_xlsx(
+        student_info={
+            "nim": clean_nim,
+            "nama": student_name,
+            "kelas": class_name,
+            "sap_user": sap_user,
+        },
+        assignments_by_key=assignments_by_key,
+        submissions_by_key=subs_by_key,
+    )
+    safe_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in student_name.strip()).strip("_") or "praktikan"
+    filename = f"rekap_SAP_{clean_nim}_{safe_name}.xlsx"
+    return StreamingResponse(
+        xlsx_stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/courses/{course_id}/sap/export-all-students")
+def export_sap_all_students_zip(course_id: int, db: Session = Depends(get_db)):
+    assignments_by_key, id_to_key, all_subs, roster_by_nim = _collect_course_sap_data(course_id, db)
+
+    grouped: dict[str, dict] = {}
+    for sub in all_subs:
+        clean_nim = (sub.nim or "").strip()
+        group_key = clean_nim or f"NO_NIM_{sub.id}"
+        entry = grouped.setdefault(
+            group_key,
+            {
+                "nim": clean_nim,
+                "fallback_name": "",
+                "fallback_class": "",
+                "subs_by_key": {},
+            },
+        )
+        key = id_to_key.get(sub.assignment_id)
+        if key:
+            entry["subs_by_key"][key] = sub
+        if sub.student_name:
+            entry["fallback_name"] = sub.student_name
+        if sub.class_name:
+            entry["fallback_class"] = sub.class_name
+
+    if not grouped:
+        raise HTTPException(status_code=404, detail="Belum ada submission SAP untuk diexport.")
+
+    students_records = []
+    for gkey in sorted(grouped.keys()):
+        entry = grouped[gkey]
+        clean_nim = entry["nim"]
+        roster_row = roster_by_nim.get(clean_nim) if clean_nim else None
+        student_name = (
+            (getattr(roster_row, "full_name", None) or getattr(roster_row, "name", None) or "")
+            if roster_row
+            else ""
+        ) or entry["fallback_name"] or "-"
+        class_name = (getattr(roster_row, "class_name", None) if roster_row else "") or entry["fallback_class"] or "-"
+        sap_user = _resolve_sap_user_for_student(roster_row, entry["subs_by_key"])
+        students_records.append(
+            {
+                "student_info": {
+                    "nim": clean_nim or "-",
+                    "nama": student_name,
+                    "kelas": class_name,
+                    "sap_user": sap_user,
+                },
+                "submissions_by_key": entry["subs_by_key"],
+            }
+        )
+
+    zip_stream = build_sap_all_students_zip(students_records, assignments_by_key)
+    filename = f"rekap_SAP_per_praktikan_course_{course_id}.zip"
+    return StreamingResponse(
+        zip_stream,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+_SAP_TH_RE = re.compile(r"(?:TAKE[\s_.-]*HOME|(?<![A-Z0-9])TH)[\s_.-]*([1-4])(?![0-9])", re.IGNORECASE)
+_SAP_JR_RE = re.compile(r"JURNAL[\s_.-]*([1-4])(?![0-9])", re.IGNORECASE)
+_SAP_MOD_RE = re.compile(r"MODUL[\s_.-]*([1-4])(?![0-9])", re.IGNORECASE)
+
+
+def _detect_sap_template_key(filename: str, member_path: str = "") -> str | None:
+    """Deteksi key template SAP ('MODUL 1 - JURNAL' .. 'MODUL 4 - TAKE HOME') dari nama file atau path folder."""
+    for text in (filename or "", member_path or ""):
+        if not text:
+            continue
+        m_th = _SAP_TH_RE.search(text)
+        if m_th:
+            key = f"MODUL {m_th.group(1)} - TAKE HOME"
+            if key in SAP_TEMPLATE_KEYS:
+                return key
+        m_jr = _SAP_JR_RE.search(text)
+        if m_jr:
+            key = f"MODUL {m_jr.group(1)} - JURNAL"
+            if key in SAP_TEMPLATE_KEYS:
+                return key
+        m_mod = _SAP_MOD_RE.search(text)
+        if m_mod:
+            low = text.lower()
+            if "take" in low or re.search(r"(?<![a-z0-9])th(?![a-z0-9])", low):
+                key = f"MODUL {m_mod.group(1)} - TAKE HOME"
+                if key in SAP_TEMPLATE_KEYS:
+                    return key
+            if "jurnal" in low:
+                key = f"MODUL {m_mod.group(1)} - JURNAL"
+                if key in SAP_TEMPLATE_KEYS:
+                    return key
+    return None
+
+
+def _get_or_create_sap_assignment(db: Session, course_id: int, template_key: str) -> tuple[Assignment, bool]:
+    existing = (
+        db.query(Assignment)
+        .options(selectinload(Assignment.course), selectinload(Assignment.criteria))
+        .filter(Assignment.course_id == course_id, Assignment.title == template_key)
+        .first()
+    )
+    if existing:
+        if not existing.criteria:
+            for idx, item in enumerate(get_template(template_key)):
+                db.add(
+                    RubricCriterion(
+                        assignment_id=existing.id,
+                        order_index=idx,
+                        name=item["label"],
+                        max_score=float(item["nilai_maks"]),
+                        weight=1.0,
+                        ai_guideline=f"Target {item.get('jumlah_ss', 0)} screenshot (SAP {template_key})",
+                    )
+                )
+            db.flush()
+        return existing, False
+
+    assignment = Assignment(
+        course_id=course_id,
+        title=template_key,
+        instructions=f"Modul SAP otomatis ({template_key})",
+        penalty_rules_json="[]",
+    )
+    db.add(assignment)
+    db.flush()
+
+    for idx, item in enumerate(get_template(template_key)):
+        db.add(
+            RubricCriterion(
+                assignment_id=assignment.id,
+                order_index=idx,
+                name=item["label"],
+                max_score=float(item["nilai_maks"]),
+                weight=1.0,
+                ai_guideline=f"Target {item.get('jumlah_ss', 0)} screenshot (SAP {template_key})",
+            )
+        )
+    db.flush()
+    db.refresh(assignment)
+    assignment = (
+        db.query(Assignment)
+        .options(selectinload(Assignment.course), selectinload(Assignment.criteria))
+        .filter(Assignment.id == assignment.id)
+        .first()
+    )
+    return assignment, True
+
+
+@router.post("/courses/{course_id}/sap/upload-zip")
+async def upload_sap_multi_module_zip(
+    course_id: int,
+    files: list[UploadFile] = File(...),
+    is_late: bool = Form(False),
+    db: Session = Depends(get_db),
+):
+    """Upload 1 atau banyak file ZIP/PDF per praktikan (Modul 1-4 Jurnal & Take Home).
+
+    Otomatis mendeteksi modul tiap PDF, membuatkan Assignment + Rubrik SAP jika belum ada,
+    mendaftarkan submission ke modul yang sesuai, dan melaporkan file yang dilewati.
+    """
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        raise HTTPException(status_code=404, detail="Mata kuliah tidak ditemukan.")
+
+    assignment_cache: dict[str, Assignment] = {}
+    created_modules: set[str] = set()
+    created_items: list[dict] = []
+    skipped_items: list[dict] = []
+
+    def _register_detected_pdf(pdf_name: str, pdf_bytes: bytes, member_path: str = ""):
+        tpl_key = _detect_sap_template_key(pdf_name, member_path)
+        if not tpl_key:
+            skipped_items.append({
+                "filename": pdf_name,
+                "reason": "Nama file/folder tidak memuat pola JURNAL 1-4 atau TAKEHOME 1-4.",
+            })
+            return
+
+        if tpl_key not in assignment_cache:
+            asg, was_created = _get_or_create_sap_assignment(db, course_id, tpl_key)
+            assignment_cache[tpl_key] = asg
+            if was_created:
+                created_modules.add(tpl_key)
+        asg = assignment_cache[tpl_key]
+
+        save_dir = UPLOADS_DIR / f"assignment_{asg.id}"
+        save_dir.mkdir(parents=True, exist_ok=True)
+        dest = save_dir / pdf_name
+        dest.write_bytes(pdf_bytes)
+
+        reg = _register_pdf_submission(db, asg, pdf_name, dest, is_late)
+        created_items.append({
+            "id": reg["id"],
+            "assignment_id": asg.id,
+            "template_key": tpl_key,
+            "filename": pdf_name,
+        })
+
+    def _walk_zip(zf_obj: zipfile.ZipFile, depth: int = 0):
+        if depth > 2:
+            return
+        for member in zf_obj.namelist():
+            low = member.lower()
+            name_only = Path(member).name
+            if member.endswith("/") or "__macosx/" in low or not name_only or name_only.startswith("."):
+                continue
+            if low.endswith(".pdf"):
+                _register_detected_pdf(name_only, zf_obj.read(member), member)
+            elif low.endswith(".zip"):
+                try:
+                    with zipfile.ZipFile(io.BytesIO(zf_obj.read(member)), "r") as nested_zf:
+                        _walk_zip(nested_zf, depth + 1)
+                except zipfile.BadZipFile:
+                    skipped_items.append({"filename": name_only, "reason": "File ZIP di dalam ZIP rusak."})
+            else:
+                skipped_items.append({"filename": name_only, "reason": "Bukan file .pdf."})
+
+    for f in files:
+        safe_name = Path(f.filename or "upload.zip").name
+        raw_bytes = await f.read()
+        low = safe_name.lower()
+        if low.endswith(".zip"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+                    _walk_zip(zf, 0)
+            except zipfile.BadZipFile:
+                skipped_items.append({"filename": safe_name, "reason": "File ZIP rusak atau tidak valid."})
+        elif low.endswith(".pdf"):
+            _register_detected_pdf(safe_name, raw_bytes, safe_name)
+        else:
+            skipped_items.append({"filename": safe_name, "reason": "Hanya mendukung file .zip atau .pdf."})
+
+    if not created_items and skipped_items:
+        db.rollback()
+        return {
+            "uploaded": 0,
+            "created_modules": [],
+            "items": [],
+            "skipped": skipped_items,
+        }
+
+    db.commit()
+    created_items.sort(key=lambda x: (x["template_key"], x["filename"]))
+    return {
+        "uploaded": len(created_items),
+        "created_modules": sorted(created_modules),
+        "items": created_items,
+        "skipped": skipped_items,
+    }

@@ -32,6 +32,12 @@ export const api = {
     fd.append('is_late', String(isLate))
     return req(`/assignments/${assignmentId}/upload`, { method: 'POST', body: fd })
   },
+  uploadSapZip: (courseId, files, isLate = false) => {
+    const fd = new FormData()
+    files.forEach((f) => fd.append('files', f))
+    fd.append('is_late', String(isLate))
+    return req(`/courses/${courseId}/sap/upload-zip`, { method: 'POST', body: fd })
+  },
   gradeSubmission: (submissionId, expectedIdentity = '') => {
     const qs = expectedIdentity
       ? `?expected_identity=${encodeURIComponent(expectedIdentity)}`
@@ -47,6 +53,10 @@ export const api = {
     
   pageImageUrl: (submissionId, pageNum) => `/api/submissions/${submissionId}/pages/${pageNum}`,
   exportUrl: (assignmentId) => `/api/assignments/${assignmentId}/export`,
+  exportSapStudentUrl: (courseId, nim) =>
+    `/api/courses/${courseId}/sap/export-student/${encodeURIComponent(nim)}`,
+  exportSapAllStudentsUrl: (courseId) =>
+    `/api/courses/${courseId}/sap/export-all-students`,
   getSubmissionCode: (submissionId) => req(`/submissions/${submissionId}/code`),
 
   updateAssignment: (assignmentId, data) =>
