@@ -65,6 +65,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  deleteAssignment: (assignmentId) =>
+    req(`/assignments/${assignmentId}`, { method: 'DELETE' }),
+  deleteSubmission: (submissionId) =>
+    req(`/submissions/${submissionId}`, { method: 'DELETE' }),
 
   getSapTemplates: () => req('/sap/templates'),
   getSapTemplate: (templateKey) =>

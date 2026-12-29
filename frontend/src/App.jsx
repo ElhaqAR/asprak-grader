@@ -16,6 +16,7 @@ import {
   ZoomIn,
   ZoomOut,
   Pencil,
+  Trash2,
 } from 'lucide-react'
 import { api } from './api'
 import SapPanel from './SapPanel'
@@ -408,6 +409,42 @@ export default function App() {
     }
   }
 
+  const handleDeleteAssignment = async () => {
+    if (!activeAssignment) return
+    const ok = window.confirm(
+      `Hapus modul/tugas "${activeAssignment.title}" beserta seluruh submission di dalamnya?`
+    )
+    if (!ok) return
+    setBusy('delete-assignment')
+    try {
+      await api.deleteAssignment(activeAssignment.id)
+      showToast(`Modul "${activeAssignment.title}" berhasil dihapus.`)
+      await loadAssignments(selectedCourseId)
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const handleDeleteSubmission = async (e, sub) => {
+    e.stopPropagation()
+    const label = sub.student_name || sub.original_filename || `#${sub.id}`
+    const ok = window.confirm(`Hapus submission "${label}" dari antrean tugas ini?`)
+    if (!ok) return
+    setBusy(`delete-sub-${sub.id}`)
+    try {
+      await api.deleteSubmission(sub.id)
+      showToast(`Submission "${label}" berhasil dihapus.`)
+      const nextKeep = sub.id === selectedSubId ? null : selectedSubId
+      await loadSubmissions(selectedAssignmentId, nextKeep)
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
       {/* Sidebar Mata Kuliah & Modul */}
@@ -572,6 +609,20 @@ export default function App() {
                   <Pencil className="h-3.5 w-3.5" /> Edit
                 </button>
 
+                <button
+                  onClick={handleDeleteAssignment}
+                  disabled={busy === 'delete-assignment'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-40"
+                  title="Hapus modul/tugas ini"
+                >
+                  {busy === 'delete-assignment' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  Hapus
+                </button>
+
                 {isSapAssignment && activeCourse && (
                   <a
                     href={api.exportSapAllStudentsUrl(activeCourse.id)}
@@ -644,10 +695,18 @@ export default function App() {
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
               {submissions.map((sub) => (
-                <button
+                <div
                   key={sub.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedSubId(sub.id)}
-                  className={`w-full px-3.5 py-3 text-left transition ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setSelectedSubId(sub.id)
+                    }
+                  }}
+                  className={`group w-full cursor-pointer px-3.5 py-3 text-left transition ${
                     sub.id === selectedSubId ? 'bg-slate-50' : 'hover:bg-slate-50/70'
                   }`}
                 >
@@ -655,9 +714,20 @@ export default function App() {
                     <span className="line-clamp-2 text-xs font-medium text-slate-800">
                       {sub.student_name || sub.original_filename}
                     </span>
-                    <span className="tabular-nums shrink-0 text-xs font-semibold text-slate-900">
-                      {sub.final_score ?? '—'}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="tabular-nums text-xs font-semibold text-slate-900">
+                        {sub.final_score ?? '—'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteSubmission(e, sub)}
+                        disabled={busy === `delete-sub-${sub.id}`}
+                        title="Hapus submission ini"
+                        className="rounded p-0.5 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between gap-2">
                     <span
@@ -671,7 +741,7 @@ export default function App() {
                       {sub.nim || `#${sub.id}`}
                     </span>
                   </div>
-                </button>
+                </div>
               ))}
               {submissions.length === 0 && (
                 <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-xs text-slate-400">

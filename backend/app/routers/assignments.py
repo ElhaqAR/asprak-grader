@@ -1,8 +1,10 @@
 import json
+import shutil
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, selectinload
 
+from app.config import PAGE_CACHE_DIR, UPLOADS_DIR
 from app.database import get_db
 from app.models import Assignment, Course, RubricCriterion
 
@@ -142,3 +144,26 @@ def update_assignment(assignment_id: int, payload: AssignmentUpdate, db: Session
         .filter(Assignment.id == assignment.id)
         .first()
     )
+
+
+@router.delete("/{assignment_id}")
+def delete_assignment(assignment_id: int, db: Session = Depends(get_db)):
+    assignment = (
+        db.query(Assignment)
+        .options(selectinload(Assignment.submissions))
+        .filter(Assignment.id == assignment_id)
+        .first()
+    )
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Modul / tugas tidak ditemukan.")
+
+    sub_ids = [s.id for s in (assignment.submissions or [])]
+    db.delete(assignment)
+    db.commit()
+
+    # Bersihkan cache halaman dan folder upload modul di disk secara aman
+    for sid in sub_ids:
+        shutil.rmtree(PAGE_CACHE_DIR / f"submission_{sid}", ignore_errors=True)
+    shutil.rmtree(UPLOADS_DIR / f"assignment_{assignment_id}", ignore_errors=True)
+
+    return {"deleted": True, "assignment_id": assignment_id}

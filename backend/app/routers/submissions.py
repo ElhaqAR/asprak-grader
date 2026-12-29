@@ -879,3 +879,25 @@ async def upload_sap_multi_module_zip(
         "items": created_items,
         "skipped": skipped_items,
     }
+
+
+@router.delete("/submissions/{submission_id}")
+def delete_submission(submission_id: int, db: Session = Depends(get_db)):
+    sub = db.query(Submission).filter(Submission.id == submission_id).first()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Submission tidak ditemukan.")
+
+    stored_path = sub.stored_path
+    db.delete(sub)
+    db.commit()
+
+    shutil.rmtree(PAGE_CACHE_DIR / f"submission_{submission_id}", ignore_errors=True)
+    if stored_path:
+        still_used = db.query(Submission).filter(Submission.stored_path == stored_path).first()
+        if not still_used:
+            try:
+                Path(stored_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    return {"deleted": True, "submission_id": submission_id}
